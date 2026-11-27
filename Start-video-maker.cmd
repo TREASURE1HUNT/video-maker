@@ -41,7 +41,7 @@ try {
             $repo = (Get-Content -LiteralPath $settings -Raw).Trim()
             if ($repo -match '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$') {
                 $remote = "https://github.com/$repo.git"
-                $checkout = Join-Path $root ('.video-maker-updates/' + $repo)
+                $checkout = Join-Path $root '.vm'
                 if (!(Test-Path -LiteralPath (Join-Path $checkout '.git'))) {
                     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $checkout) | Out-Null
                     & git -c credential.interactive=never clone -c core.longpaths=true --quiet --single-branch --branch main -- $remote $checkout
