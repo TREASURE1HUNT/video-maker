@@ -108,8 +108,22 @@ def enqueue(job, clip, account_ids, now=False, tiktok=None) -> list:
     return made
 
 
+def topic_targets(topic, rows):
+    return [a["id"] for a in rows if a["platform"] in ("youtube", "instagram")
+            and topic in a.get("topics", [])]
+
+
 def on_clip_ready(job, clip):
     """Called once when a clip first finishes rendering."""
+    opts = job.get("options", {})
+    topic = opts.get("topic")
+    if topic:
+        # Never leak clips into unrelated author routes, even when no account matches.
+        if opts.get("topic_autopost") and clip.get("score", 0) > 0:
+            ids = topic_targets(topic, accounts.list_accounts())
+            if ids:
+                enqueue(job, clip, ids)
+        return
     c = creators.get(job["creator"])
     if not c or not c["autopost"] or not c["accounts"]:
         return

@@ -12,7 +12,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from . import brain, config, creators, ctx, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, transcribe, usage
+from . import accounts, brain, config, creators, ctx, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, transcribe, usage
 
 class _FairQueue:
     """Whose video is next. Each person has their own line and the lines take turns, so someone who adds ten
@@ -123,6 +123,14 @@ def clean_options(options) -> dict:
         if k == "ad_id":
             if not isinstance(v, str) or not re.fullmatch(r"[0-9a-f]{32}", v):
                 raise ValueError("Неверный идентификатор рекламного ролика.")
+            out[k] = v
+            continue
+        if k == "topic":
+            out[k] = accounts.topic_name(v)
+            continue
+        if k == "topic_autopost":
+            if type(v) is not bool:
+                raise ValueError("Неверная настройка публикации по теме.")
             out[k] = v
             continue
         if k == "ad_position":

@@ -301,15 +301,42 @@ def get(aid):
     return next((a for a in _all() if a["id"] == aid), None)
 
 
+def topic_name(value):
+    if not isinstance(value, str):
+        raise ValueError("Тема должна быть строкой.")
+    value = " ".join(value.split()).casefold()
+    if len(value) > 48 or any(ch in value for ch in ",;"):
+        raise ValueError("Название темы: до 48 символов, без запятой и точки с запятой.")
+    return value
+
+
+def set_topics(aid, items):
+    if not isinstance(items, list) or len(items) > 20:
+        raise ValueError("Укажите не больше 20 тем.")
+    topics = sorted({t for v in items if (t := topic_name(v))})
+    with _lock:
+        rows = _all()
+        acc = next((a for a in rows if a["id"] == aid), None)
+        if not acc:
+            return None
+        acc["topics"] = topics
+        _write("accounts.json", rows)
+    ctx.bump()
+    return topics
+
+
 def list_accounts() -> list:
     return [{"id": a["id"], "platform": a["platform"], "label": PLATFORM_NAMES[a["platform"]], "name": a["name"],
-             "added": a["added"], "detail": a.get("detail", "")} for a in _all()]
+             "added": a["added"], "detail": a.get("detail", ""), "topics": a.get("topics", [])} for a in _all()]
 
 
 def _put(acc):
     with _lock:
-        rest = [a for a in _all() if a["id"] != acc["id"]]
-        _write("accounts.json", rest + [acc])
+        rows = _all()
+        old = next((a for a in rows if a["id"] == acc["id"]), None)
+        if old:
+            acc = {**acc, "topics": old.get("topics", [])}
+        _write("accounts.json", [a for a in rows if a["id"] != acc["id"]] + [acc])
 
 
 def remove(aid):

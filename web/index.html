@@ -883,6 +883,19 @@ dialog[open]{animation:fadein .16s ease}
 :root[data-theme="dark"]{--surface-ink:var(--text)}
 [data-theme="dark"] input::placeholder,[data-theme="dark"] textarea::placeholder{color:var(--dim);opacity:1}
 [data-theme="dark"] :is(.tr-x,.badge:not(.s-hi,.s-mid)){background:var(--muted);color:var(--text)}
+/* Hallmark: per-video routing workspace, using the existing video maker tokens.
+   Unslop: the video identity and destination lead; upload and consent controls stay quiet. */
+html,body{overflow-x:clip}
+.ad-picker{display:grid;gap:8px;min-width:0;padding:12px;border:1px dashed var(--line-2);border-radius:var(--r);background:var(--muted);color:var(--text);cursor:pointer;overflow-wrap:anywhere}
+.ad-picker:hover,.ad-picker:focus-within{border-color:var(--brand)}
+.ad-picker small{color:var(--dim)}
+.ad-picker input{max-width:100%;font:inherit}
+.ad-picker input::file-selector-button{margin-inline-end:8px;padding:8px 12px;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--bg);color:var(--text);font:inherit;cursor:pointer}
+.topic-route{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px 12px;padding:8px 12px 12px;margin-bottom:8px;border-bottom:1px solid var(--line);text-align:left}
+.topic-route .route-summary{grid-column:1/-1;overflow-wrap:anywhere}
+.account-topics{display:grid;gap:8px;width:100%;flex-basis:100%;min-width:0}
+.topic-route .ck{justify-self:start;height:auto;min-height:36px}
+@media(max-width:620px){.topic-route{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -1450,7 +1463,7 @@ function drawAdd(variant) {
       <fieldset class="ob wide insert-options"><legend class="ot">Вставки</legend>
         <label class="ck"><input type="checkbox" id="o_inserts"> Добавить вставки</label>
         <div class="insert-fields">
-          <label class="f">Рекламный ролик<input id="o_adfile" type="file" accept=".mp4,.mov,.mkv,.webm"></label>
+          <label class="ad-picker"><span>Общая вставка для пачки</span><small>MP4, MOV, MKV или WEBM. До 50 МБ</small><input id="o_adfile" type="file" accept=".mp4,.mov,.mkv,.webm"></label>
           <div class="ad-progress" id="o_adprogress" hidden><span role="status"></span><progress aria-label="Загрузка рекламного ролика" max="100" hidden></progress></div>
           <label class="f">Позиция вставки (% от длительности клипа)<input id="o_adposition" type="number" min="10" max="90" step="1" value="50"></label>
         </div>
@@ -1588,11 +1601,67 @@ function attach(list) {
 function canGo(A = att()) { return !A.busy && (A.files.length > 0 || A.links.some(l => l.state === "ok")); }
 
 /* one row style for everything: picture on the left, name and details, state on the right */
+const TOPIC_SEEDS = ["dota 2", "cs2", "развлекательные", "научные"];
+function itemRoute(A, id) {
+  const item = [...A.links, ...A.files].find(x => x.id === id);
+  if (!item || A.busy) return "";
+  const topics = [...new Set([...TOPIC_SEEDS, ...S.accounts.flatMap(a => a.topics || []), ...(item.topic ? [item.topic] : [])])];
+  const matches = S.accounts.filter(a => (a.topics || []).includes(item.topic));
+  const destinations = matches.filter(a => a.platform === "youtube" || a.platform === "instagram");
+  const manual = matches.some(a => a.platform === "tiktok");
+  const summary = !item.topic ? "Выберите тему, чтобы назначить маршрут." :
+    (destinations.length ? destinations.map(a=>a.label+" — "+a.name).join(", ") : "Нет аккаунтов для автопубликации") +
+    (manual ? ". TikTok требует ручного подтверждения." : "");
+  return `<div class="topic-route" data-route="${esc(id)}">
+    <label class="f">Тема видео<select data-route-topic><option value="">Без темы</option>
+      ${topics.map(t=>`<option value="${esc(t)}" ${item.topic === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
+    <label class="ad-picker"><span>Вставка для этого видео</span><small>${esc(item.adFile?.name || "Не выбрана — используется общая вставка, если включена")}</small>
+      <input type="file" data-route-ad accept=".mp4,.mov,.mkv,.webm"></label>
+    ${item.adFile ? '<button type="button" class="btn sm" data-route-clear>Без своей вставки</button>' : ""}
+    <label class="ck"><input type="checkbox" data-route-auto ${item.auto ? "checked" : ""} ${!item.topic || !destinations.length ? "disabled" : ""}> Автопубликация по теме</label>
+    <small class="sub route-summary">${esc(summary)}</small></div>`;
+}
+document.addEventListener("change", e => {
+  const target = e.target, row = target.closest?.("[data-route]");
+  if (!row) return;
+  const A = att(), item = [...A.links,...A.files].find(x => x.id === row.dataset.route);
+  if (!item) return;
+  if (target.matches("[data-route-topic]")) { item.topic = target.value; item.auto = false; }
+  else if (target.matches("[data-route-ad]")) { if (!target.files[0]) return; item.adFile = target.files[0]; item.adToken = null; }
+  else if (target.matches("[data-route-auto]")) { item.auto = target.checked; return; }
+  else return;
+  drawAtt();
+});
+document.addEventListener("click", e => {
+  const clear = e.target.closest("[data-route-clear]"); if (!clear) return;
+  const A = att(), item = [...A.links,...A.files].find(x => x.id === clear.closest("[data-route]").dataset.route);
+  if (item) { item.adFile = null; item.adToken = null; drawAtt(); }
+});
+document.addEventListener("paste", e => {
+  if (e.target.id !== "url") return;
+  const links = (e.clipboardData?.getData("text") || "").trim().split(/\s+/).filter(Boolean);
+  if (links.length < 2 || !links.every(l => looksLink(l) && !isChannel(l))) return;
+  e.preventDefault();
+  const A = att(); if (A.busy) return;
+  for (const url of links) takeLink(A, url);
+});
+async function itemOptions(item, opts) {
+  const o = {...opts};
+  if (item.topic) { o.topic = item.topic; o.topic_autopost = !!item.auto; }
+  if (item.adFile) {
+    if (adStillDownloading(item.adFile) || item.adFile.size > 50*1024*1024 || !/\.(mp4|mov|mkv|webm)$/i.test(item.adFile.name))
+      throw Error("Вставка должна быть готовым видео MP4, MOV, MKV или WEBM до 50 МБ.");
+    if (!item.adToken) item.adToken = (await sendAdInsert(item.adFile)).id;
+    o.ad_id = item.adToken;
+    o.ad_position = Number.isInteger($("#o_adposition")?.valueAsNumber) ? $("#o_adposition").valueAsNumber : 50;
+  }
+  return o;
+}
 function rowHtml(A, {id, kind, thumb, len, title, sub, side, bar}) {
   return `<div class="lp" data-row="${id}"><div class="th">${thumb}${len ? `<span class="du">${len}</span>` : ""}</div>
     <div class="tx"><b title="${esc(title)}">${esc(title)}</b><span>${sub}</span></div>${side || ""}
     ${A.busy ? "" : `<button type="button" class="rm" data-rm="${kind}" data-id="${id}" aria-label="Remove ${esc(title)}">${ic("x")}</button>`}
-    ${bar != null ? `<i class="pbar" style="width:${bar}%"></i>` : ""}</div>`;
+    ${bar != null ? `<i class="pbar" style="width:${bar}%"></i>` : ""}</div>${itemRoute(A,id)}`;
 }
 function drawAtt() {
   const box = $("#attIn"); if (!box) return;
@@ -1836,13 +1905,13 @@ async function makeClips() {
   let started = 0, failed = 0;
   for (const l of A.links.filter(x => x.state === "ok")) {
     l.sending = true; drawAtt();
-    try { await send("/api/jobs", {url: l.url, options: opts, creator: who}); l.state = "done"; started++; }
+    try { await send("/api/jobs", {url: l.url, options: await itemOptions(l, opts), creator: who}); l.state = "done"; started++; }
     catch (e) { l.state = "bad"; l.msg = e.message; failed++; }
     l.sending = false; drawAtt();
   }
   for (const f of A.files) {
     f.state = "up"; f.pct = 0; drawAtt();
-    try { await sendFile(f, who, opts); f.state = "done"; started++; }
+    try { await sendFile(f, who, await itemOptions(f, opts)); f.state = "done"; started++; }
     catch (e) { f.state = "error"; f.err = e.message; failed++; }
     drawAtt();
   }
@@ -2284,6 +2353,8 @@ async function drawSettings() {
           <div class="apptx"><b>${name}</b><span>${desc}</span>${list}</div><div class="appact">${action}</div></div>`;
       const mine = plat => conn.filter(a => (a.platform || a.label || "").toLowerCase().includes(plat));
       const listOf = arr => arr.length ? `<div class="applist">${arr.map(a => `<div><span class="pill ok">Подключено</span><b>${esc(a.name)}</b><span class="sub">${esc(a.detail || "")}</span>
+          <div class="account-topics"><label class="f">Темы аккаунта<input data-topic-input value="${esc((a.topics || []).join(", "))}" placeholder="dota 2, cs2"></label>
+          <button class="btn sm" data-act="topicsave" data-id="${esc(a.id)}">Сохранить темы</button></div>
           <button class="btn sm ghost" data-act="accremove" data-id="${esc(a.id)}">Отключить</button></div>`).join("")}</div>` : "";
       const yt = '<svg viewBox="0 0 24 24"><path fill="#fff" d="M23.5 6.19a3.02 3.02 0 0 0-2.12-2.14C19.5 3.55 12 3.55 12 3.55s-7.5 0-9.38.5A3.02 3.02 0 0 0 .5 6.19C0 8.07 0 12 0 12s0 3.93.5 5.81a3.02 3.02 0 0 0 2.12 2.14c1.88.5 9.38.5 9.38.5s7.5 0 9.38-.5a3.02 3.02 0 0 0 2.12-2.14C24 15.93 24 12 24 12s0-3.93-.5-5.81zM9.55 15.57V8.43L15.82 12l-6.27 3.57z"/></svg>';
       const ig = '<svg viewBox="0 0 24 24"><path fill="#fff" d="M12 2.16c3.2 0 3.58.01 4.85.07 1.17.05 1.8.25 2.23.41.56.22.96.48 1.38.9.42.42.68.82.9 1.38.16.42.36 1.06.41 2.23.06 1.27.07 1.65.07 4.85s-.01 3.58-.07 4.85c-.05 1.17-.25 1.8-.41 2.23a3.7 3.7 0 0 1-.9 1.38c-.42.42-.82.68-1.38.9-.42.16-1.06.36-2.23.41-1.27.06-1.65.07-4.85.07s-3.58-.01-4.85-.07c-1.17-.05-1.8-.25-2.23-.41a3.7 3.7 0 0 1-1.38-.9 3.7 3.7 0 0 1-.9-1.38c-.16-.42-.36-1.06-.41-2.23C2.17 15.58 2.16 15.2 2.16 12s.01-3.58.07-4.85c.05-1.17.25-1.8.41-2.23.22-.56.48-.96.9-1.38.42-.42.82-.68 1.38-.9.42-.16 1.06-.36 2.23-.41C8.42 2.17 8.8 2.16 12 2.16zM12 5.84a6.16 6.16 0 1 0 0 12.32 6.16 6.16 0 0 0 0-12.32zm0 10.16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm6.4-11.85a1.44 1.44 0 1 0 0 2.88 1.44 1.44 0 0 0 0-2.88z"/></svg>';
@@ -2379,6 +2450,7 @@ function drawClipDlg(full) {
         <button class="btn" data-act="remake">${ic("scissors")}Save and re-make clip</button>
         <h3>Опубликовать</h3>
         <div id="dposts" class="row" style="gap:4px"></div>
+        ${S.status.connect?.tiktok ? `<p class="sub"><a class="lnk" href="/oauth/tiktok/start" target="_blank" rel="noopener">Войти в другой аккаунт TikTok</a>. Для отправки выберите аккаунт и видимость вручную.</p>` : ""}
         ${c.media_removed ? "" : S.accounts.length ? `<div class="row">${S.accounts.map(a => `<label class="ck"><input type="checkbox" data-pacc value="${esc(a.id)}">${esc(a.label)} · ${esc(a.name)}</label>`).join("")}</div>
           <div id="tt-post-options"></div><div class="row"><button class="btn primary" data-act="postnow">${ic("send")}Опубликовать сейчас</button><button class="btn" data-act="postqueue">В очередь</button></div>`
           : `<p class="help">Аккаунты ещё не подключены. Подключите их в настройках.</p>`}
@@ -2472,7 +2544,16 @@ document.addEventListener("submit", e => { if (e.target.id === "addform") { e.pr
 $("#file").addEventListener("change", e => { attach(e.target.files); e.target.value = ""; });
 document.addEventListener("dragover", e => { const a = $(".composer"); if (a) { e.preventDefault(); a.classList.add("over"); } });
 document.addEventListener("dragleave", () => $(".composer")?.classList.remove("over"));
-document.addEventListener("drop", e => { const a = $(".composer"); if (a) { e.preventDefault(); a.classList.remove("over"); attach(e.dataTransfer.files); } });
+document.addEventListener("drop", e => {
+  const a = $(".composer"); if (!a) return;
+  e.preventDefault(); a.classList.remove("over");
+  const adInput = e.target.closest(".ad-picker")?.querySelector("input[type=file]");
+  if (!adInput) return attach(e.dataTransfer.files);
+  if (att().busy || e.dataTransfer.files.length !== 1) return;
+  const selection = new DataTransfer();
+  selection.items.add(e.dataTransfer.files[0]); adInput.files = selection.files;
+  adInput.dispatchEvent(new Event("change", {bubbles:true}));
+});
 function syncCaptionStyle(toggle) {
   toggle.closest("#addform, #cform, #clipdlg").querySelectorAll("[data-caption-style]").forEach(i => i.disabled = !toggle.checked);
 }
@@ -2730,6 +2811,12 @@ document.addEventListener("click", async e => {
       await send("/api/settings", {plans:p}, "PUT"); S.status = await api("/api/status"); toast("Plans saved", "ok"); return drawSettings();
     }
     if (a === "testalert") { await saveSettings(); await api("/api/alerts/test", {method:"POST"}); return toast("Test message sent. Check your phone.", "ok"); }
+    if (a === "topicsave") {
+      const text = b.closest(".account-topics").querySelector("[data-topic-input]").value;
+      const saved = await send("/api/accounts/" + encodeURIComponent(d.id) + "/topics", {topics:text.split(",").map(x=>x.trim()).filter(Boolean)}, "PUT");
+      const entry = S.accounts.find(x=>x.id===d.id); if (entry) entry.topics = saved.topics;
+      toast("Темы аккаунта сохранены", "ok"); return drawSettings();
+    }
     if (a === "accremove") {
       if (!await ask("Disconnect this account?", "Posts still waiting for it will fail.", "Отключить", true)) return;
       await api(`/api/accounts/${d.id}`, {method:"DELETE"}); await tick(); return drawSettings();

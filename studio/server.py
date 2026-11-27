@@ -1510,6 +1510,17 @@ def list_accounts():
     return accounts.list_accounts()
 
 
+@app.put("/api/accounts/{aid}/topics")
+def save_account_topics(aid: str, body: dict = Body(...)):
+    try:
+        topics = accounts.set_topics(aid, body.get("topics"))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if topics is None:
+        raise HTTPException(404, "Аккаунт не найден.")
+    return {"topics": topics}
+
+
 @app.delete("/api/accounts/{aid}")
 def remove_account(aid: str):
     accounts.remove(aid)
