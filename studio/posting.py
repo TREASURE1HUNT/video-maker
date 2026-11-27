@@ -120,6 +120,7 @@ def _post(p):
         creator = creators.get(job["creator"]) or dict(creators.DEFAULTS, name="clips")
         text = jobs.clip_labels(job, clip)
         title, cap = text["title"], _caption(text, creator)
+        # Each platform gets the same sanitized clip labels, without automatic hashtags.
         if acc["platform"] == "youtube":
             rid, url = accounts.youtube_upload(acc, path, title, cap, [], creator["privacy"])
         elif acc["platform"] == "instagram":
