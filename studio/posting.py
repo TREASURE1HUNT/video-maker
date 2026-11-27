@@ -64,7 +64,23 @@ def _next_slot(account_id, gap_min, cap):
     return t
 
 
-def enqueue(job, clip, account_ids, now=False) -> list:
+def enqueue(job, clip, account_ids, now=False, tiktok=None) -> list:
+    tiktok = tiktok or {}
+    if not isinstance(tiktok, dict):
+        raise ValueError("Неверные настройки TikTok.")
+    checked = {}
+    for aid in account_ids:
+        acc = accounts.get(aid)
+        if not acc or acc["platform"] != "tiktok":
+            continue
+        meta = tiktok.get(aid)
+        if not isinstance(meta, dict) or meta.get("consent") is not True or meta.get("privacy") not in accounts.TT_LEVELS:
+            raise ValueError("Выберите видимость и подтвердите отправку клипа в TikTok.")
+        opts = accounts.tiktok_post_options(acc)
+        if meta["privacy"] not in opts["privacy"]:
+            raise ValueError("TikTok не разрешает эту видимость для выбранного аккаунта.")
+        checked[aid] = {"privacy": meta["privacy"], **{k: meta.get(k) is True and not opts[k]
+                                                         for k in ("comment", "duet", "stitch")}}
     c = creators.get(job["creator"]) or creators.DEFAULTS
     made = []
     with _lock:
@@ -82,6 +98,8 @@ def enqueue(job, clip, account_ids, now=False) -> list:
                  "account": aid, "account_name": acc["name"], "platform": acc["platform"], "status": "scheduled",
                  "due_at": due, "created": time.time(), "title": clip.get("title") or clip.get("hook") or "Clip",
                  "score": clip.get("score", 0), "tries": 0, "url": "", "remote_id": "", "error": None, "views": None}
+            if aid in checked:
+                p["tiktok_options"] = checked[aid]
             _posts.append(p)
             made.append(p)
         _save()
@@ -97,7 +115,11 @@ def on_clip_ready(job, clip):
         return
     if clip.get("score", 0) < c["post_min_score"]:
         return  # includes hand-made clips (score 0): those wait for you to press Post
-    made = enqueue(job, clip, c["accounts"])
+    # TikTok requires explicit per-video consent and privacy selection.
+    others = [aid for aid in c["accounts"] if (accounts.get(aid) or {}).get("platform") not in (None, "tiktok")]
+    if not others:
+        return
+    made = enqueue(job, clip, others)
     if made:
         creators.log(c["id"], f"Queued for {len(made)} account(s): {clip.get('title') or clip.get('hook')}")
 
@@ -126,7 +148,10 @@ def _post(p):
         elif acc["platform"] == "instagram":
             rid, url = accounts.instagram_upload(acc, path, f"{title}\n\n{cap}", job["id"])
         elif acc["platform"] == "tiktok":
-            rid, url = accounts.tiktok_upload(acc, path, f"{title}\n\n{cap}", creator["privacy"])
+            selected = p.get("tiktok_options") or {}
+            if selected.get("privacy") not in accounts.TT_LEVELS:
+                raise RuntimeError("Откройте клип и вручную выберите видимость TikTok.")
+            rid, url = accounts.tiktok_upload(acc, path, f"{title}\n\n{cap}", selected["privacy"], selected)
         else:
             raise RuntimeError("That kind of account is no longer supported.")
         p.update(status="posted", posted_at=time.time(), remote_id=rid, url=url, error=None)

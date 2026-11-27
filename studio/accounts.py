@@ -544,8 +544,17 @@ def _tiktok_creator(acc) -> dict:
 
 
 # PeakCut's visibility setting -> what TikTok calls it, best first
-TT_PRIVACY = {"public": ["PUBLIC_TO_EVERYONE", "FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS"],
-              "unlisted": ["MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR"], "private": ["SELF_ONLY"]}
+TT_LEVELS = {"PUBLIC_TO_EVERYONE", "FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"}
+
+
+def tiktok_post_options(acc):
+    info = _tiktok_creator(acc)
+    return {
+        "nickname": info.get("creator_nickname") or info.get("creator_username") or acc["name"],
+        "privacy": [p for p in (info.get("privacy_level_options") or []) if p in TT_LEVELS],
+        "max_duration": info.get("max_video_post_duration_sec"),
+        **{k: bool(info.get(k + "_disabled")) for k in ("comment", "duet", "stitch")},
+    }
 
 
 def _tt_chunks(size: int) -> tuple:
@@ -555,19 +564,26 @@ def _tt_chunks(size: int) -> tuple:
     return 10_000_000, size // 10_000_000
 
 
-def tiktok_upload(acc, path: Path, caption: str, privacy: str = "public"):
+def tiktok_upload(acc, path: Path, caption: str, privacy: str, interactions=None):
     info = _tiktok_creator(acc)
-    options = info.get("privacy_level_options") or ["SELF_ONLY"]
-    level = next((p for p in TT_PRIVACY.get(privacy, ["SELF_ONLY"]) if p in options), None)
-    if level is None:
+    options = info.get("privacy_level_options") or []
+    if privacy not in TT_LEVELS or privacy not in options:
         raise RuntimeError("TikTok не разрешает выбранную видимость. Видео не загружено.")
+    maximum = info.get("max_video_post_duration_sec")
+    if maximum:
+        from . import render
+        if render._clip_duration(path) > maximum:
+            raise RuntimeError(f"TikTok принимает ролики не длиннее {maximum} сек. Видео не загружено.")
+    level = privacy
+    interactions = interactions or {}
     size = path.stat().st_size
     chunk, count = _tt_chunks(size)
 
     def init(lv):
         return _tt_post(acc, "/post/publish/video/init/", {
-            "post_info": {"title": caption[:2200], "privacy_level": lv, "disable_duet": False, "disable_comment": False,
-                          "disable_stitch": False, "video_cover_timestamp_ms": 1000},
+            "post_info": {"title": caption[:2200], "privacy_level": lv, "disable_duet": info.get("duet_disabled", False) or not interactions.get("duet", False),
+                          "disable_comment": info.get("comment_disabled", False) or not interactions.get("comment", False),
+                          "disable_stitch": info.get("stitch_disabled", False) or not interactions.get("stitch", False), "video_cover_timestamp_ms": 1000},
             "source_info": {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk, "total_chunk_count": count}},
             "Starting the TikTok post")
     try:

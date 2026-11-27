@@ -1661,13 +1661,28 @@ def yt_cookies_put(request: Request, body: dict = Body(...)):
     return yt_cookies_get(request)
 
 
+@app.get("/api/posts/tiktok-options/{aid}")
+def tiktok_post_options(aid: str):
+    acc = accounts.get(aid)
+    if not acc or acc.get("platform") != "tiktok":
+        raise HTTPException(404, "Аккаунт TikTok не найден.")
+    try:
+        return accounts.tiktok_post_options(acc)
+    except Exception as e:
+        raise HTTPException(502, "Не удалось получить доступные настройки TikTok.") from e
+
+
 @app.post("/api/posts")
 def add_posts(body: dict = Body(...)):
     job = jobs.get(str(body.get("job")))
     clip = next((c for c in job["clips"] if c["id"] == body.get("clip")), None) if job else None
     if not clip or clip.get("status") != "done":
         raise HTTPException(404, "That clip is not ready")
-    made = posting.enqueue(job, clip, [str(a) for a in body.get("accounts", [])][:20], now=bool(body.get("now")))
+    try:
+        made = posting.enqueue(job, clip, [str(a) for a in body.get("accounts", [])][:20],
+                               now=bool(body.get("now")), tiktok=body.get("tiktok"))
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(400, str(e)) from e
     if not made:
         raise HTTPException(400, "Nothing was queued. Pick at least one account this clip has not already gone to.")
     return {"queued": len(made)}

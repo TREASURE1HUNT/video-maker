@@ -2380,7 +2380,7 @@ function drawClipDlg(full) {
         <h3>Опубликовать</h3>
         <div id="dposts" class="row" style="gap:4px"></div>
         ${c.media_removed ? "" : S.accounts.length ? `<div class="row">${S.accounts.map(a => `<label class="ck"><input type="checkbox" data-pacc value="${esc(a.id)}">${esc(a.label)} · ${esc(a.name)}</label>`).join("")}</div>
-          <div class="row"><button class="btn primary" data-act="postnow">${ic("send")}Post now</button><button class="btn" data-act="postqueue">В очередь</button></div>`
+          <div id="tt-post-options"></div><div class="row"><button class="btn primary" data-act="postnow">${ic("send")}Опубликовать сейчас</button><button class="btn" data-act="postqueue">В очередь</button></div>`
           : `<p class="help">Аккаунты ещё не подключены. Подключите их в настройках.</p>`}
         <div class="row" style="margin-top:auto;padding-top:8px;border-top:1px solid var(--line)">
           ${c.status === "done" && !c.media_removed ? `<a class="btn" href="${m}${esc(c.file)}?download=1">${ic("down")}Скачать</a>` : ""}
@@ -2390,6 +2390,29 @@ function drawClipDlg(full) {
   D.sig = sig;
   put($("#dposts"), postPills(c));
 }
+const TT_LABELS = {PUBLIC_TO_EVERYONE:"Все",FOLLOWER_OF_CREATOR:"Подписчики",MUTUAL_FOLLOW_FRIENDS:"Друзья",SELF_ONLY:"Только я"};
+document.addEventListener("change", async e => {
+  const box = $("#tt-post-options"), input = e.target;
+  if (!box || !input.matches("#clipdlg [data-pacc]")) return;
+  const account = S.accounts.find(a => a.id === input.value && a.platform === "tiktok");
+  if (!account) return;
+  box.querySelectorAll("fieldset").forEach(f => { if (f.dataset.aid === account.id) f.remove(); });
+  if (!input.checked) return;
+  const field = document.createElement("fieldset");
+  field.className = "card"; field.dataset.aid = account.id;
+  field.textContent = "Загружаю настройки TikTok…"; box.append(field);
+  try {
+    const p = await api("/api/posts/tiktok-options/" + encodeURIComponent(account.id));
+    if (!field.isConnected) return;
+    field.innerHTML = `<legend>TikTok · ${esc(p.nickname)}</legend>
+      <label class="f">Кто увидит клип<select data-tt-privacy required><option value="">Выберите видимость</option>${p.privacy.map(id=>`<option value="${esc(id)}">${esc(TT_LABELS[id])}</option>`).join("")}</select></label>
+      ${p.max_duration ? `<p class="sub">Максимальная длина: ${esc(p.max_duration)} сек.</p>` : ""}
+      <div class="row">${[["comment","Комментарии"],["duet","Дуэты"],["stitch","Сшивание"]].map(([key,label])=>`<label class="ck"><input type="checkbox" data-tt-interaction="${key}" ${p[key] ? "disabled" : ""}>${label}</label>`).join("")}</div>
+      <label class="ck"><input type="checkbox" data-tt-consent> Разрешаю отправить этот клип в TikTok</label>`;
+  } catch {
+    field.textContent = "Настройки TikTok недоступны. Снимите галочку и выберите аккаунт снова.";
+  }
+});
 function postText() {   // the post text as it is in the clip editor right now
   const v = k => $(`#clipdlg [data-f="${k}"]`).value;
   return {title: v("title"), description: v("description"), hashtags: []};
@@ -2729,9 +2752,18 @@ document.addEventListener("click", async e => {
     if (a === "postnow" || a === "postqueue") {
       const accs = $$("#clipdlg [data-pacc]:checked").map(i => i.value);
       if (!accs.length) return toast("Выберите хотя бы один аккаунт.", "bad");
+      const tiktok = {};
+      for (const id of accs.filter(id => S.accounts.some(a => a.id === id && a.platform === "tiktok"))) {
+        const field = $$("#tt-post-options fieldset").find(f => f.dataset.aid === id);
+        const privacy = field?.querySelector("[data-tt-privacy]")?.value;
+        const consent = field?.querySelector("[data-tt-consent]")?.checked;
+        if (!privacy || !consent) return toast("Выберите видимость TikTok и подтвердите отправку клипа.", "bad");
+        tiktok[id] = {privacy, consent};
+        field.querySelectorAll("[data-tt-interaction]").forEach(i => { tiktok[id][i.dataset.ttInteraction] = i.checked && !i.disabled; });
+      }
       if (a === "postnow" && !await ask("Post now?", `This clip goes to ${accs.length} account${accs.length > 1 ? "s" : ""} straight away.`, "Post now")) return;
       await send(`/api/jobs/${D.jid}/clips/${D.cid}/text`, postText(), "PUT");   // the text as it is in the boxes now
-      await send("/api/posts", {job:D.jid, clip:D.cid, accounts:accs, now:a === "postnow"});
+      await send("/api/posts", {job:D.jid, clip:D.cid, accounts:accs, tiktok, now:a === "postnow"});
       toast(a === "postnow" ? "Публикуется" : "Добавлено в очередь", "ok"); return tick();
     }
   } catch (err) { b.disabled = false; toast(err.message, "bad"); }
