@@ -1,0 +1,11 @@
+/data/
+/.venv*/
+/.env
+/.env.*
+!/.env.example
+/storage.json
+/secrets/
+*.log
+__pycache__/
+*.py[cod]
+/.video-maker-updates/
