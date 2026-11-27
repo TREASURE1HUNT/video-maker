@@ -110,6 +110,15 @@ def can_connect(platform: str) -> bool:
 
 
 def redirect_for(platform: str) -> str:
+    if platform == "tiktok":
+        try:
+            address = (config.DATA_DIR / "tiktok-callback.txt").read_text(encoding="utf-8").strip()
+            url = urlsplit(address)
+            if (url.scheme == "https" and url.hostname and not url.username and not url.password
+                    and url.path == "/oauth/tiktok/callback" and not url.query and not url.fragment):
+                return address
+        except (OSError, ValueError):
+            pass
     return f"{config.PUBLIC_URL}/oauth/{platform}/callback"
 
 
@@ -125,7 +134,7 @@ def apps_public() -> dict:
         cid, secret = app_keys(name)
         out[platform] = {"ready": bool(cid and secret), "id_label": APPS[name][0], "secret_label": APPS[name][1],
                          "id_hint": cid[:6] + "…" if len(cid) > 10 else cid, "redirect": redirect_for(platform),
-                         "https": config.PUBLIC_URL.startswith("https://"),
+                         "https": redirect_for(platform).startswith("https://"),
                          "desktop": platform == "tiktok" and _tiktok_desktop(redirect_for(platform)),
                          "from_dashboard": bool((_apps_saved().get(name) or {}).get("id"))}
     return out
@@ -549,7 +558,9 @@ def _tt_chunks(size: int) -> tuple:
 def tiktok_upload(acc, path: Path, caption: str, privacy: str = "public"):
     info = _tiktok_creator(acc)
     options = info.get("privacy_level_options") or ["SELF_ONLY"]
-    level = next((p for p in TT_PRIVACY.get(privacy, ["SELF_ONLY"]) if p in options), "SELF_ONLY" if "SELF_ONLY" in options else options[0])
+    level = next((p for p in TT_PRIVACY.get(privacy, ["SELF_ONLY"]) if p in options), None)
+    if level is None:
+        raise RuntimeError("TikTok не разрешает выбранную видимость. Видео не загружено.")
     size = path.stat().st_size
     chunk, count = _tt_chunks(size)
 
@@ -559,15 +570,12 @@ def tiktok_upload(acc, path: Path, caption: str, privacy: str = "public"):
                           "disable_stitch": False, "video_cover_timestamp_ms": 1000},
             "source_info": {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk, "total_chunk_count": count}},
             "Starting the TikTok post")
-    note = ""
     try:
         box = init(level)
     except RuntimeError as e:
-        # A TikTok app that has not passed TikTok's review can only post privately: post privately, and say so.
-        if "unaudited" not in str(getattr(e, "code", "")) or level == "SELF_ONLY" or "SELF_ONLY" not in options:
-            raise
-        level, note = "SELF_ONLY", "Posted as private: this server's TikTok app hasn't passed TikTok's review yet."
-        box = init(level)
+        if "unaudited" in str(getattr(e, "code", "")):
+            raise RuntimeError("TikTok требует проверку приложения для выбранной видимости. Видео не загружено.") from e
+        raise
     with path.open("rb") as f:
         for n in range(count):
             first = n * chunk
@@ -589,7 +597,4 @@ def tiktok_upload(acc, path: Path, caption: str, privacy: str = "public"):
     ids = st.get("publicaly_available_post_id") or st.get("publicly_available_post_id") or []
     user = info.get("creator_username") or ""
     url = f"https://www.tiktok.com/@{user}/video/{ids[0]}" if ids and user else ""
-    if note:
-        acc["detail"] = "Posts are private until this server's TikTok app is reviewed"
-        _put(acc)
     return str(ids[0]) if ids else box["publish_id"], url
