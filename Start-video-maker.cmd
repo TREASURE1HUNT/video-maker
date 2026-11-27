@@ -44,7 +44,7 @@ try {
                 $checkout = Join-Path $root ('.video-maker-updates/' + $repo)
                 if (!(Test-Path -LiteralPath (Join-Path $checkout '.git'))) {
                     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $checkout) | Out-Null
-                    & git -c credential.interactive=never clone --quiet --single-branch --branch main -- $remote $checkout
+                    & git -c credential.interactive=never clone -c core.longpaths=true --quiet --single-branch --branch main -- $remote $checkout
                     if ($LASTEXITCODE -ne 0) { Write-Warning 'Update unavailable; using bundled version.' }
                 } else {
                     $origin = & git -C $checkout remote get-url origin
