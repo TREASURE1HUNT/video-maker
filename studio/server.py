@@ -1695,7 +1695,7 @@ def add_posts(body: dict = Body(...)):
     except (ValueError, RuntimeError) as e:
         raise HTTPException(400, str(e)) from e
     if not made:
-        raise HTTPException(400, "Nothing was queued. Pick at least one account this clip has not already gone to.")
+        raise HTTPException(400, "Клип не добавлен в очередь. Выберите аккаунт, где он ещё не опубликован и не стоит в очереди.")
     return {"queued": len(made)}
 
 
