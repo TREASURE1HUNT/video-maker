@@ -96,16 +96,58 @@ function Find-SupportedPython {
         if ($LASTEXITCODE -eq 0) { return $candidate }
     }
 }
-function Install-Dependency([string]$Id) {
-    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
-    if (!$winget) { throw "Windows Package Manager (App Installer) is required to install $Id." }
-    Write-Host "Installing $Id..."
-    & $winget.Source install --id $Id --exact --source winget --scope user --silent --accept-source-agreements --accept-package-agreements --disable-interactivity | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "WinGet failed for $Id. Refreshing the winget source and retrying once..."
-        & $winget.Source source update --name winget --disable-interactivity | Out-Host
-        & $winget.Source install --id $Id --exact --source winget --scope user --silent --accept-source-agreements --accept-package-agreements --disable-interactivity | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw "WinGet could not install $Id (exit $LASTEXITCODE). Update App Installer or install $Id manually, then relaunch." }
+function Save-VerifiedDependency([string]$Uri, [string]$File, [string]$Expected) {
+    Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $File -TimeoutSec 240
+    $stream = [IO.File]::OpenRead($File)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $actual = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+    finally { $stream.Dispose(); $sha.Dispose() }
+    if ($actual -cne $Expected) { throw "SHA-256 mismatch for $Uri" }
+}
+function Initialize-FFmpeg {
+    $tools = Join-Path $root '.vm-tools'
+    $target = Join-Path $tools 'ffmpeg-9.1-essentials_build'
+    $bin = Join-Path $target 'bin'
+    $names = 'ffmpeg.exe','ffprobe.exe'
+    if (@($names | Where-Object { !(Test-Path -LiteralPath (Join-Path $bin $_) -PathType Leaf) }).Count) {
+        Write-Host 'Installing portable FFmpeg...'
+        New-Item -ItemType Directory -Force -Path $tools | Out-Null
+        $stage = Join-Path $tools ([Guid]::NewGuid().ToString('N'))
+        $zip = "$stage.zip"
+        try {
+            Save-VerifiedDependency 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip' $zip 'B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD'
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory($zip, $stage)
+            $candidate = Join-Path $stage 'ffmpeg-9.1-essentials_build'
+            foreach ($name in $names) {
+                $exe = Join-Path $candidate "bin\$name"
+                if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "FFmpeg archive is missing $name." }
+                & $exe -version | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "$name did not start." }
+            }
+            if (Test-Path -LiteralPath $target) { throw "Portable FFmpeg directory is incomplete: $target" }
+            Move-Item -LiteralPath $candidate -Destination $target
+        } finally {
+            if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+            if (Test-Path -LiteralPath $stage) {
+                $resolved = (Resolve-Path -LiteralPath $stage).Path
+                if ($resolved -ceq $stage -and (Split-Path -Parent $resolved) -ceq $tools) {
+                    Remove-Item -LiteralPath $resolved -Recurse -Force
+                }
+            }
+        }
+    }
+    $env:Path = "$bin;$env:Path"
+}
+function Initialize-UserPython {
+    Write-Host 'Installing Python 3.12 for the current user...'
+    $installer = Join-Path ([IO.Path]::GetTempPath()) ("video-maker-python-" + [Guid]::NewGuid().ToString('N') + '.exe')
+    try {
+        Save-VerifiedDependency 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe' $installer '67B5635E80EA51072B87941312D00EC8927C4DB9BA18938F7AD2D27B328B95FB'
+        $p = Start-Process -FilePath $installer -ArgumentList '/quiet','InstallAllUsers=0','Include_launcher=0','Include_test=0','Include_pip=1','PrependPath=0' -Wait -PassThru
+        if ($p.ExitCode -ne 0) { throw "Python installation failed (exit $($p.ExitCode))." }
+    } finally {
+        if (Test-Path -LiteralPath $installer) { Remove-Item -LiteralPath $installer -Force }
     }
     Update-SearchPath
 }
@@ -156,7 +198,7 @@ function Initialize-SystemDependencies {
     try { Initialize-PortableGit }
     catch { Write-Warning "GitHub auto-update unavailable: $($_.Exception.Message). Starting the bundled version." }
     if (!(Get-Command ffmpeg.exe -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe.exe -ErrorAction SilentlyContinue)) {
-        Install-Dependency 'Gyan.FFmpeg'
+        Initialize-FFmpeg
     }
     foreach ($name in 'ffmpeg.exe','ffprobe.exe') {
         $tool = Get-Command $name -ErrorAction SilentlyContinue
@@ -166,7 +208,7 @@ function Initialize-SystemDependencies {
     }
     $systemPython = Find-SupportedPython
     if (!$systemPython) {
-        Install-Dependency 'Python.Python.3.12'
+        Initialize-UserPython
         $systemPython = Find-SupportedPython
     }
     if (!$systemPython) { throw 'A 64-bit Python 3.11 or 3.12 installation was not found.' }
