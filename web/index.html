@@ -796,9 +796,9 @@ dialog[open]{animation:fadein .16s ease}
 #tour.on .tr-dim,#tour.on .tr-card,.tr-ring.on{opacity:1}
 .tr-art{background:var(--brand-soft);margin:8px 8px 0;border-radius:var(--r);height:132px;display:grid;place-items:center;overflow:hidden}
 .tr-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:0 46px}
-.tr-chip{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border-radius:10px;background:#fff;color:var(--surface-ink);font-size:13px;font-weight:600;white-space:nowrap}
+.tr-chip{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border-radius:10px;background:var(--muted);color:var(--surface-ink);font-size:13px;font-weight:600;white-space:nowrap}
 .tr-chip svg{width:16px;height:16px;color:var(--brand-deep)}
-.tr-chip.on{background:var(--brand)}.tr-chip.on svg{color:var(--brand-ink)}
+.tr-chip.on{background:var(--brand);color:var(--brand-ink)}.tr-chip.on svg{color:var(--brand-ink)}
 .tr-x{position:absolute;top:16px;right:16px;width:32px;height:32px;border-radius:50%;border:0;background:#fff;color:var(--surface-ink);display:grid;place-items:center;cursor:pointer;transition:background-color .15s ease}
 .tr-x:hover{background:var(--brand-line)}
 .tr-x svg{width:14px;height:14px}
@@ -809,12 +809,12 @@ dialog[open]{animation:fadein .16s ease}
 .tr-body p{animation-delay:.05s}
 .tr-foot{display:flex;align-items:center;gap:10px;padding:14px 22px 20px}
 .tr-bar{width:64px;height:4px;border-radius:999px;background:var(--line-2);overflow:hidden;flex:none}
-.tr-bar i{display:block;height:100%;width:0;background:var(--brand-ink);border-radius:999px;transition:width .5s cubic-bezier(.22,.8,.24,1)}
+.tr-bar i{display:block;height:100%;width:0;background:var(--brand-deep);border-radius:999px;transition:width .5s cubic-bezier(.22,.8,.24,1)}
 .tr-n{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
 .tr-grow{flex:1}
 .tr-back{width:40px;height:40px;border-radius:var(--r);border:0;background:var(--muted);color:var(--surface-ink);display:grid;place-items:center;cursor:pointer;flex:none;transition:background-color .15s ease,opacity .2s ease}
 .tr-back svg{transform:rotate(180deg)}
-.tr-back:hover{background:#EDE3DB}
+.tr-back:hover{background:var(--line)}
 .tr-back[disabled]{opacity:0;pointer-events:none}
 .tr-foot .btn{height:40px;padding:0 16px}
 @keyframes tr-in{from{opacity:0;transform:translateY(6px)}}
