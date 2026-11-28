@@ -2,7 +2,7 @@
 setlocal
 set "PEAKCUT_LAUNCHER=%~f0"
 set "PEAKCUT_LAUNCH_ARG=%~1"
-powershell.exe -NoLogo -NoProfile -Command "$content=[IO.File]::ReadAllText($env:PEAKCUT_LAUNCHER); & ([scriptblock]::Create(($content -split '(?m)^:POWERSHELL_PAYLOAD\r?$',2)[1]))"
+powershell.exe -NoLogo -NoProfile -STA -Command "$content=[IO.File]::ReadAllText($env:PEAKCUT_LAUNCHER); & ([scriptblock]::Create(($content -split '(?m)^:POWERSHELL_PAYLOAD\r?$',2)[1]))"
 set "rc=%errorlevel%"
 if not "%rc%"=="0" if /I not "%~1"=="--check" pause
 exit /b %rc%
@@ -14,6 +14,64 @@ $url = 'http://127.0.0.1:8765/app'
 $check = $env:PEAKCUT_LAUNCH_ARG -eq '--check'
 $locked = $false
 $mutex = [Threading.Mutex]::new($false, 'Local\PeakCutLauncher8765')
+function Expand-VideoMakerZip([string]$Archive, [string]$Parent) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archiveFile = [IO.Compression.ZipFile]::OpenRead($Archive)
+    try {
+        $candidates = @($archiveFile.Entries | Where-Object { $_.FullName -match '^[^/:]+/studio/server\.py$' })
+        if ($candidates.Count -ne 1) { throw 'В выбранном ZIP нет папки приложения video maker.' }
+        $prefix = $candidates[0].FullName.Split('/')[0] + '/'
+        foreach ($file in 'Start-video-maker.cmd','requirements.txt','web/index.html') {
+            if (!$archiveFile.GetEntry($prefix+$file)) { throw "Архив неполный: нет $file." }
+        }
+        $total = [long]0
+        foreach ($entry in $archiveFile.Entries) {
+            $total += $entry.Length
+            if ($total -gt 300MB -or $archiveFile.Entries.Count -gt 10000) { throw 'Архив слишком большой для этого установщика.' }
+            if (!$entry.FullName.StartsWith($prefix,[StringComparison]::Ordinal) -or
+                $entry.FullName -match '[:\\]' -or $entry.FullName -match '(^|/)\.\.?(/|$)') {
+                throw 'В ZIP обнаружен недопустимый путь.'
+            }
+        }
+        $parentPath = [IO.Path]::GetFullPath($Parent)
+        $target = Join-Path $parentPath 'video-maker'
+        for ($i=2; Test-Path -LiteralPath $target; $i++) { $target = Join-Path $parentPath "video-maker-$i" }
+        $null=[IO.Directory]::CreateDirectory($target)
+        foreach ($entry in $archiveFile.Entries) {
+            if (!$entry.Name) { continue }
+            $rel = $entry.FullName.Substring($prefix.Length)
+            $dest = [IO.Path]::GetFullPath((Join-Path $target $rel))
+            if (!$dest.StartsWith($target + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) {
+                throw 'Файл архива находится за пределами выбранной папки.'
+            }
+            $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$dest,$false)
+        }
+        return $target
+    } finally { $archiveFile.Dispose() }
+}
+function Select-VideoMakerZip {
+    Add-Type -AssemblyName System.Windows.Forms
+    $message = 'Похоже, лаунчер открыт прямо из ZIP. Выберите скачанный ZIP, затем папку для установки. Существующие файлы не будут перезаписаны.'
+    $answer = [Windows.Forms.MessageBox]::Show($message,'Распаковка video maker',
+        [Windows.Forms.MessageBoxButtons]::OKCancel,[Windows.Forms.MessageBoxIcon]::Information)
+    if ($answer -ne [Windows.Forms.DialogResult]::OK) { return }
+    $pick = [Windows.Forms.OpenFileDialog]::new()
+    $pick.Title = 'Выберите скачанный ZIP с video maker'
+    $pick.Filter = 'ZIP-архивы (*.zip)|*.zip'
+    $pick.InitialDirectory = Join-Path $env:USERPROFILE 'Downloads'
+    try {
+        if ($pick.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { return }
+        $source = $pick.FileName
+    } finally { $pick.Dispose() }
+    $folder = [Windows.Forms.FolderBrowserDialog]::new()
+    $folder.Description = 'Куда распаковать папку video-maker'
+    try {
+        if ($folder.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { return }
+        return (Expand-VideoMakerZip $source $folder.SelectedPath)
+    } finally { $folder.Dispose() }
+}
+
 function Update-SearchPath {
     $paths = @($env:Path -split ';')
     foreach ($scope in 'Machine','User') {
@@ -95,7 +153,11 @@ try {
     catch [Threading.AbandonedMutexException] { $locked = $true }
     if (-not $locked) { throw 'Timed out waiting for another PeakCut launcher.' }
     if (-not (Test-Path -LiteralPath (Join-Path $root 'studio\server.py'))) {
-        throw "video maker folder not found: $root"
+        if ($check) { throw 'Распакуйте весь ZIP и запускайте лаунчер из распакованной папки.' }
+        $root = Select-VideoMakerZip
+        if (!$root) { return }
+        $python = Join-Path $root '.venv\Scripts\python.exe'
+        Write-Host "Приложение распаковано: $root"
     }
     $state = Get-PeakCutStatus
     if ($state -eq 'occupied') { throw 'Port 8765 is already serving a different page.' }
