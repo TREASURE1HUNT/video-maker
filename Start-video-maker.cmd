@@ -101,13 +101,23 @@ function Install-Dependency([string]$Id) {
     if (!$winget) { throw "Windows Package Manager (App Installer) is required to install $Id." }
     Write-Host "Installing $Id..."
     & $winget.Source install --id $Id --exact --source winget --scope user --silent --accept-source-agreements --accept-package-agreements --disable-interactivity | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "WinGet could not install $Id (exit $LASTEXITCODE)." }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "WinGet failed for $Id. Refreshing the winget source and retrying once..."
+        & $winget.Source source update --name winget --disable-interactivity | Out-Host
+        & $winget.Source install --id $Id --exact --source winget --scope user --silent --accept-source-agreements --accept-package-agreements --disable-interactivity | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "WinGet could not install $Id (exit $LASTEXITCODE). Update App Installer or install $Id manually, then relaunch." }
+    }
     Update-SearchPath
 }
 function Initialize-SystemDependencies {
     Update-SearchPath
-    if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) { Install-Dependency 'Git.Git' }
-    if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) { throw 'Git was not found after installation.' }
+    if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) {
+        try { Install-Dependency 'Git.Git' }
+        catch { Write-Warning "Git installation failed: $($_.Exception.Message)" }
+        if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) {
+            Write-Warning 'Git is not available. Starting the bundled version without GitHub auto-updates.'
+        }
+    }
     if (!(Get-Command ffmpeg.exe -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe.exe -ErrorAction SilentlyContinue)) {
         Install-Dependency 'Gyan.FFmpeg'
     }
