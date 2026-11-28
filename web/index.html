@@ -2220,7 +2220,19 @@ function drawOverview() {
 async function loadUsage() {
   try { S.usage = await api("/api/usage"); } catch { return; }
   S.status.ai = {...S.status.ai, ready: S.usage.ready, provider: S.usage.provider, model: S.usage.model, today_calls: S.usage.today_calls, today_tokens: S.usage.today_tokens};
-  drawShell(); drawUsage();
+  drawShell(); drawUsage(); loadKeyBalance();
+}
+async function loadKeyBalance() {
+  const slot = $("#keyBalance");
+  if (!slot) return;
+  slot.textContent = "Проверяю остаток…";
+  try {
+    const balance = await api("/api/usage/key-balance");
+    const messages = {unsupported:"Сервис не подключён к счётчику остатка", missing:"Ключ не задан", invalid:"Dahl отклонил ключ", unavailable:"Остаток временно недоступен"};
+    slot.textContent = balance.state === "ok"
+      ? new Intl.NumberFormat("ru-RU").format(balance.remaining) + " токенов"
+      : (messages[balance.state] || messages.unavailable);
+  } catch { slot.textContent = "Остаток временно недоступен"; }
 }
 function tokenChart(daily) {
   const W = 1000, H = 220, pl = 64, pb = 26, pt = 10, n = daily.length, ch = H - pt - pb;
@@ -2244,6 +2256,9 @@ function hbars(rows) {
 function drawUsage() {
   const k = S.usage, box = $("#usage"); if (!k || !box) return;
   box.innerHTML = `${k.ready ? "" : `<div class="note">${ic("warn")}<span>${S.status.user?.is_admin ? "No AI key is set, so clips are picked by loudness only. Add your key under Settings, AI." : "ИИ пока не настроен на сервере, поэтому моменты для клипов выбираются по громкости."}</span></div>`}
+    ${S.status.user?.is_admin ? `<div class="card"><div class="card-head">
+      <div><h2>Осталось на API-ключе</h2><p id="keyBalance" role="status" class="sub">Проверяю остаток…</p></div>
+      <button class="btn sm" type="button" data-act="balance-refresh">Обновить</button></div></div>` : ""}
     <div class="tiles five" style="margin-top:${k.ready ? 0 : 16}px">
       <div class="tile"><i>${ic("bolt")}</i><b>${k.ready ? esc(k.provider || "Готово") : "Не настроено"}</b><span>${k.ready && k.model ? esc(k.model) : "Сервис ИИ"}</span></div>
       <div class="tile"><i>${ic("clock")}</i><b>${(k.today_calls || 0).toLocaleString("ru-RU")}</b><span>Запросов к ИИ сегодня</span></div>
@@ -2705,6 +2720,7 @@ document.addEventListener("click", async e => {
       });
       dlg.returnValue = "no"; return dlg.showModal();
     }
+    if (a === "balance-refresh") return loadKeyBalance();
     if (a === "studio-copy") {
       const text = postText();
       await navigator.clipboard.writeText([text.title.trim(), text.description.trim()].filter(Boolean).join("\n\n"));

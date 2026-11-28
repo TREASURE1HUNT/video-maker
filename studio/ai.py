@@ -91,6 +91,28 @@ def base_url() -> str:
     return c["base_url"] or PROVIDERS.get(c["provider"], ("", ""))[1]
 
 
+def key_balance() -> dict:
+    """Read balance only from the configured provider's known, first-party endpoint."""
+    c = current()
+    address = (c["base_url"] or PROVIDERS.get(c["provider"], ("", ""))[1]).rstrip("/")
+    if address != "https://inference.dahl.global/v1":
+        return {"state": "unsupported"}
+    if not c["key"]:
+        return {"state": "missing"}
+    try:
+        r = httpx.get("https://inference.dahl.global/tokens/current",
+                      headers={"Authorization": "Bearer " + c["key"]}, timeout=6, follow_redirects=False)
+        if r.status_code in (401, 403):
+            return {"state": "invalid"}
+        r.raise_for_status()
+        count = r.json().get("available_tokens")
+        if type(count) is not int or count < 0:
+            return {"state": "unavailable"}
+        return {"state": "ok", "remaining": count}
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return {"state": "unavailable"}
+
+
 def ready() -> bool:
     c = current()
     return bool(c["provider"] in PROVIDERS and c["models"] and base_url() and (c["key"] or c["provider"] in NO_KEY))
@@ -203,6 +225,12 @@ def explain(e) -> str:
     name = (models() or ["?"])[0]
     m = re.match(r"HTTP (\d{3})\b", text)
     status = m.group(1) if m else ""
+    if status == "429" and "model_concurrency" in low:
+        return "Сейчас все слоты модели у Dahl заняты. Попробуйте позже или выберите другую модель."
+    if status == "429":
+        return "Сервис ИИ временно ограничил запросы. Повторите позже."
+    if status == "402":
+        return "На ключе ИИ не хватает токенов для запроса."
     if status in ("401", "403") or "api key" in low or "api_key" in low or "unauthorized" in low or "permission" in low:
         return f"{label()} refused the key. Paste a working key under Settings, AI."
     if "no longer available" in low or "deprecated" in low or "retired" in low or "discontinued" in low:
@@ -465,6 +493,10 @@ def _openai(model, prompt, schema, timeout=None):
     body = {"model": model, "messages": [{"role": "user", "content": _wrapped(prompt, schema)}], "stream": False}
     # Most services accept these two extras; a few models refuse one of them, so they are dropped on a refusal.
     extras = [{"temperature": 0.4, "response_format": {"type": "json_object"}}, {"response_format": {"type": "json_object"}}, {}]
+    if base_url() == "https://inference.dahl.global/v1":
+        # Dahl's standard chat schema: the JSON wrapper already specifies the shape.
+        body["max_tokens"] = 8192
+        extras = [{}]
     r = None
     for extra in extras:
         r = httpx.post(f"{base_url()}/chat/completions", json={**body, **extra}, headers=headers, timeout=timeout or 180)

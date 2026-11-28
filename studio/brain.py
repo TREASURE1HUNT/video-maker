@@ -207,6 +207,53 @@ def retry_wait(e, attempt, timeout=None):
     return min(float(wait), LIVE_MAX_WAIT if timeout else MAX_WAIT)
 
 
+class ClipSelectionCancelled(RuntimeError):
+    pass
+
+
+def _check_clip_cancelled(active):
+    if active is not None and not active():
+        raise ClipSelectionCancelled("Нарезка отменена.")
+
+
+def _ask_clip_ai(prompt, on_wait=None, active=None):
+    """Keep retrying recoverable 429s for video jobs, without holding up live checks."""
+    if not config.ai_ready():
+        return ask_ai(prompt, purpose="Video: finding clips")
+    pending = {model: 0.0 for model in ai.models()}
+    failures = {}
+    while pending:
+        _check_clip_cancelled(active)
+        now = time.monotonic()
+        due = [model for model, at in pending.items() if at <= now]
+        if not due:
+            delay = max(0.0, min(pending.values()) - now)
+            if on_wait:
+                on_wait(round(delay))
+            until = now + delay
+            while (left := until - time.monotonic()) > 0:
+                _check_clip_cancelled(active)
+                time.sleep(min(1.0, left))
+            continue
+        for model in due:
+            _check_clip_cancelled(active)
+            try:
+                result, sent, wrote = ai.call(model, prompt, SCHEMA, timeout=90)
+            except Exception as e:
+                failures[model] = failures.get(model, 0) + 1
+                ai.note_problem(e)
+                if str(e).startswith("HTTP 429") and not getattr(e, "daily", False):
+                    backoff = min(180, 15 * 2 ** min(failures[model] - 1, 4))
+                    pending[model] = time.monotonic() + max(backoff, getattr(e, "wait", None) or 0)
+                else:
+                    pending.pop(model)
+                continue
+            usage.record(sent, wrote, "Video: finding clips")
+            ai.clear_problem()
+            return result, model, sent + wrote
+    raise RuntimeError(ai.problem.get("text") or "Ни одна настроенная модель ИИ не ответила.")
+
+
 def ask_ai(prompt, schema=None, purpose="AI call", timeout=None):
     """Try each model in order, with retries for rate limits and overloads (see retry_wait).
     Returns (the answer, the model that gave it, tokens used) and notes the tokens in the usage record."""
@@ -297,12 +344,13 @@ def _game_rules(game):
     return GAME_RULES.format(game=_safe(games.name_of(game) or str(game), 40), tags=tags)
 
 
-def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=15, max_len=60, log=print, game=None):
+def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=15, max_len=60, log=print, game=None, on_wait=None, active=None):
     z = loud_zscore(db)
     lines = make_lines(words, z)
     if not lines:
         return [], {"model": None, "note": "No speech found."}
     found, used_model, tokens = [], None, 0
+    last_ai_error = None
     t = 0.0
     windows = []
     while t < duration:
@@ -318,13 +366,23 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
                   + extra
                   + _rules(min_len, max_len, _fmt(chunk)))
         try:
-            out, used_model, spent = ask_ai(prompt, purpose="Video: finding clips")
+            out, used_model, spent = _ask_clip_ai(prompt, on_wait, active)
             tokens += spent
             found += [c for c in out if isinstance(c, dict) and a - 5 <= float(c.get("start", -1)) < b]
+        except ClipSelectionCancelled:
+            raise
         except Exception as e:  # noqa: BLE001
+            last_ai_error = e
             log(f"AI window {a:.0f}-{b:.0f}s failed: {e}")
+            if config.ai_ready() and not used_model:
+                break  # retries/model fallbacks were already tried; do not silently use loudness
     note = ""
     if not used_model:
+        if config.ai_ready():
+            if last_ai_error:
+                raise RuntimeError("ИИ не смог выбрать отрывки. Нарезка по громкости не запускалась. "
+                                   + (ai.problem.get("text") or "Проверьте модель в настройках ИИ.")) from last_ai_error
+            return [], {"model": None, "note": "Недостаточно речи для выбора отрывков моделью."}
         found = fallback_by_loudness(db, words, max_clips, max_len, duration)
         note = "The AI was unavailable, so clips were picked by loudness only."
     clips = []

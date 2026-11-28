@@ -1392,6 +1392,13 @@ def ai_usage():
     return usage.summary({c["id"]: c["name"] for c in creators.all_creators()})
 
 
+@app.get("/api/usage/key-balance")
+def ai_key_balance(request: Request):
+    _admin(request)
+    _throttle("aibalance:" + ctx.uid(), 30, 60)
+    return ai.key_balance()
+
+
 # ---------------------------------------------------------------- the AI key and model, set from the dashboard
 # Only the owner (or an admin, when accounts are on) reaches these. The key is never sent back to the page.
 def _ai_error(e) -> str:

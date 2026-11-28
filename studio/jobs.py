@@ -949,7 +949,9 @@ def _run_job(job):
         quota = max(1, math.ceil(left / (len(blocks) - bi)))
         s0 = int((a - lo) / 16000)
         found, ai = brain.find_clips(bw, db[s0: s0 + int((b - a) / 16000) + 1], (b - a) / 16000, job["title"],
-                                     job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append, game=game)
+                                     job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append, game=game,
+                                     on_wait=lambda seconds: _set(job, stage=f"ИИ занят. Повтор через {max(1, seconds)} сек."),
+                                     active=lambda: _jobs.get(job["id"]) is job)
         tokens += ai.get("tokens", 0)
         model = ai.get("model") or model
         if ai.get("note"):
@@ -1042,6 +1044,8 @@ def _worker(quick_only=False):
                 if job["source"]["type"] == "url" and job.get("status") == "done" and clip.get("status") == "done":
                     _clean_downloaded_piece(clip, Path(job["dir"]) / "clips")
                     save(job)
+        except brain.ClipSelectionCancelled:
+            pass
         except Exception as e:  # noqa: BLE001
             (Path(job["dir"]) / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
             if kind == "job":
