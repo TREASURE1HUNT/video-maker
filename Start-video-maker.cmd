@@ -109,15 +109,52 @@ function Install-Dependency([string]$Id) {
     }
     Update-SearchPath
 }
-function Initialize-SystemDependencies {
-    Update-SearchPath
-    if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) {
-        try { Install-Dependency 'Git.Git' }
-        catch { Write-Warning "Git installation failed: $($_.Exception.Message)" }
-        if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) {
-            Write-Warning 'Git is not available. Starting the bundled version without GitHub auto-updates.'
+function Initialize-PortableGit {
+    if (Get-Command git.exe -ErrorAction SilentlyContinue) { return }
+    $tools = Join-Path $root '.vm-tools'
+    $key = 'mingit-2.56.1'
+    $target = Join-Path $tools $key
+    $git = Join-Path $target 'cmd\git.exe'
+    if (!(Test-Path -LiteralPath $git -PathType Leaf)) {
+        Write-Host 'Installing portable Git for GitHub updates...'
+        New-Item -ItemType Directory -Force -Path $tools | Out-Null
+        $stage = Join-Path $tools ([Guid]::NewGuid().ToString('N'))
+        $zip = "$stage.zip"
+        try {
+            $url = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/MinGit-2.56.1-64-bit.zip'
+            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip -TimeoutSec 120
+            $expected = '4A92850B6E917DA4FD010669B614B55DCCF5B0EC333A534CC4BE4700DFEFDAFD'
+            $stream = [IO.File]::OpenRead($zip)
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { $actual = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+            finally { $stream.Dispose(); $sha.Dispose() }
+            if ($actual -cne $expected) { throw 'Portable Git download did not pass SHA-256 verification.' }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory($zip, $stage)
+            $candidate = Join-Path $stage 'cmd\git.exe'
+            if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) { throw 'Portable Git archive does not contain Git.' }
+            & $candidate --version | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Portable Git did not start.' }
+            if (Test-Path -LiteralPath $target) { throw "Portable Git directory is incomplete: $target" }
+            Move-Item -LiteralPath $stage -Destination $target
+        } finally {
+            if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+            if (Test-Path -LiteralPath $stage) {
+                $resolved = (Resolve-Path -LiteralPath $stage).Path
+                if ($resolved -ceq $stage -and (Split-Path -Parent $resolved) -ceq $tools) {
+                    Remove-Item -LiteralPath $resolved -Recurse -Force
+                }
+            }
         }
     }
+    & $git --version | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Portable Git did not start.' }
+    $env:Path = "$(Split-Path -Parent $git);$env:Path"
+}
+function Initialize-SystemDependencies {
+    Update-SearchPath
+    try { Initialize-PortableGit }
+    catch { Write-Warning "GitHub auto-update unavailable: $($_.Exception.Message). Starting the bundled version." }
     if (!(Get-Command ffmpeg.exe -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe.exe -ErrorAction SilentlyContinue)) {
         Install-Dependency 'Gyan.FFmpeg'
     }
