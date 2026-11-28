@@ -14,10 +14,76 @@ $url = 'http://127.0.0.1:8765/app'
 $check = $env:PEAKCUT_LAUNCH_ARG -eq '--check'
 $locked = $false
 $mutex = [Threading.Mutex]::new($false, 'Local\PeakCutLauncher8765')
+function Update-SearchPath {
+    $paths = @($env:Path -split ';')
+    foreach ($scope in 'Machine','User') {
+        $paths += [Environment]::GetEnvironmentVariable('Path',$scope) -split ';'
+    }
+    $paths += (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links')
+    $paths += (Join-Path $env:ProgramFiles 'Git\cmd')
+    $paths += (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd')
+    $env:Path = ($paths | Where-Object { $_ } | Select-Object -Unique) -join ';'
+}
+function Find-SupportedPython {
+    $standard = foreach ($v in 'Python312','Python311') {
+        Join-Path $env:LOCALAPPDATA "Programs\Python\$v\python.exe"
+        Join-Path $env:ProgramFiles "$v\python.exe"
+    }
+    $commands = @(Get-Command python.exe -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+    foreach ($candidate in @($standard)+$commands | Select-Object -Unique) {
+        if ($candidate -like '*\WindowsApps\*' -or !(Test-Path -LiteralPath $candidate)) { continue }
+        try {
+            & $candidate -c 'import struct,sys; sys.exit(0 if sys.version_info[:2] in ((3,11),(3,12)) and struct.calcsize(chr(80))==8 else 1)' 2>$null
+        } catch { continue }
+        if ($LASTEXITCODE -eq 0) { return $candidate }
+    }
+}
+function Install-Dependency([string]$Id) {
+    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+    if (!$winget) { throw "Windows Package Manager (App Installer) is required to install $Id." }
+    Write-Host "Installing $Id..."
+    & $winget.Source install --id $Id --exact --source winget --scope user --silent --accept-source-agreements --accept-package-agreements --disable-interactivity | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "WinGet could not install $Id (exit $LASTEXITCODE)." }
+    Update-SearchPath
+}
+function Initialize-SystemDependencies {
+    Update-SearchPath
+    if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) { Install-Dependency 'Git.Git' }
+    if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) { throw 'Git was not found after installation.' }
+    if (!(Get-Command ffmpeg.exe -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe.exe -ErrorAction SilentlyContinue)) {
+        Install-Dependency 'Gyan.FFmpeg'
+    }
+    foreach ($name in 'ffmpeg.exe','ffprobe.exe') {
+        $tool = Get-Command $name -ErrorAction SilentlyContinue
+        if (!$tool) { throw "$name was not found after installation." }
+        & $tool.Source -version | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "$name did not start." }
+    }
+    $systemPython = Find-SupportedPython
+    if (!$systemPython) {
+        Install-Dependency 'Python.Python.3.12'
+        $systemPython = Find-SupportedPython
+    }
+    if (!$systemPython) { throw 'A 64-bit Python 3.11 or 3.12 installation was not found.' }
+    return $systemPython
+}
+function Test-AppPython([string]$exe) {
+    if (!(Test-Path -LiteralPath $exe)) { return $false }
+    & $exe -c 'import fastapi, httpx, numpy, sherpa_onnx, soundfile, sqlalchemy, uvicorn, yt_dlp, PIL, multipart, psycopg' 2>$null
+    return $LASTEXITCODE -eq 0
+}
 function Get-PeakCutStatus {
     try {
-        $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 2
-        if ($r.StatusCode -eq 200 -and $r.Content -match '<title>\s*(?:PeakCut|video maker)') { return 'ready' }
+        $request = [Net.HttpWebRequest]::Create($url)
+        $request.Proxy = $null
+        $request.Timeout = 2000
+        $request.ReadWriteTimeout = 2000
+        $r = $request.GetResponse()
+        try {
+            $reader = [IO.StreamReader]::new($r.GetResponseStream())
+            try { $content = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            if ([int]$r.StatusCode -eq 200 -and $content -match '<title>\s*(?:PeakCut|video maker)') { return 'ready' }
+        } finally { $r.Dispose() }
         return 'occupied'
     } catch {
         if ($_.Exception.Response) { return 'occupied' }
@@ -34,6 +100,8 @@ try {
     $state = Get-PeakCutStatus
     if ($state -eq 'occupied') { throw 'Port 8765 is already serving a different page.' }
     if ($state -eq 'offline') {
+        $env:GIT_TERMINAL_PROMPT = '0'
+        $systemPython = Initialize-SystemDependencies
         $git = Get-Command git.exe -ErrorAction SilentlyContinue
         $codeRoot = $root
         $settings = Join-Path $root 'update-repo.txt'
@@ -81,16 +149,25 @@ try {
                 }
             } else { Write-Warning 'Local changes found; update skipped.' }
         }
-        if (-not (Test-Path -LiteralPath $python)) {
-            & python -m venv (Join-Path $root '.venv')
+        $pythonWorks = $false
+        if (Test-Path -LiteralPath $python) {
+            & $python -c 'import sys; sys.exit(0 if sys.version_info[:2] in ((3,11),(3,12)) else 1)' 2>$null
+            $pythonWorks = $LASTEXITCODE -eq 0
+        }
+        if (!$pythonWorks) {
+            & $systemPython -m venv (Join-Path $root '.venv')
             if ($LASTEXITCODE -ne 0) { throw 'Install Python 3.11 or 3.12 and retry.' }
         }
         $requirements = Join-Path $codeRoot 'requirements.txt'
         $stamp = Join-Path $root '.venv\requirements.sha256'
-        $hash = (Get-FileHash -LiteralPath $requirements -Algorithm SHA256).Hash
-        if (!(Test-Path -LiteralPath $stamp) -or (Get-Content -LiteralPath $stamp -Raw).Trim() -ne $hash) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $hash = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($requirements))).Replace('-', '') }
+        finally { $sha.Dispose() }
+        if (!(Test-Path -LiteralPath $stamp) -or (Get-Content -LiteralPath $stamp -Raw).Trim() -ne $hash -or !(Test-AppPython $python)) {
             & $python -m pip install -r $requirements
             if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
+            & $python -m pip check
+            if ($LASTEXITCODE -ne 0 -or !(Test-AppPython $python)) { throw 'Python dependency verification failed.' }
             Set-Content -LiteralPath $stamp -Value $hash -Encoding ascii
         }
         $env:PEAKCUT_UPDATE_CHECK = '0'
