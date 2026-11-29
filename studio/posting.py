@@ -114,6 +114,8 @@ def topic_targets(topic, rows):
 
 
 def on_clip_ready(job, clip):
+    if job.get("retry_without_posting"):
+        return
     """Called once when a clip first finishes rendering."""
     opts = job.get("options", {})
     topic = opts.get("topic")

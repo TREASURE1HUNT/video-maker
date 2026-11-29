@@ -2569,6 +2569,7 @@ function jobHtml(j) {
         <label class="selck" title="Select this video and its clips"><input type="checkbox" data-sel="j:${j.id}" ${sel().has("j:" + j.id) ? "checked" : ""} aria-label="Select this video"></label>`}</div></div>
     ${busy ? `<div class="bar"><i style="width:${Math.round(j.progress * 100)}%"></i></div><p class="sub">${esc(j.stage)} · ${Math.round(j.progress * 100)}%</p>` : ""}
     ${j.status === "done" && !j.clips.length ? `<p class="sub">${esc(j.stage)}</p>` : ""}
+    ${j.kind === "video" && j.status === "error" && !j.clips.length ? `<div class="row"><button class="btn sm" type="button" data-act="retryjob" data-j="${esc(j.id)}">Повторить нарезку</button></div>` : ""}
     ${j.error ? `<div class="err">${esc(j.error)}<button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source.name || "") + " | " + j.error)}">Пожаловаться</button></div>` : ""}${((_c = j.ai) == null ? void 0 : _c.note) ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}
     ${j.clips.length ? `<div class="grid">${j.clips.map((c) => clipHtml(j, c)).join("")}</div>` : ""}`;
 }
@@ -3837,6 +3838,17 @@ document.addEventListener("click", async (e) => {
       if (!typed) return;
       await send("/api/account/delete", { confirm: typed });
       location.href = "/";
+      return;
+    }
+    if (a === "retryjob") {
+      b.disabled = true;
+      try {
+        await send(`/api/jobs/${encodeURIComponent(d.j)}/retry`);
+        toast("Видео снова в очереди на нарезку.", "ok");
+        await tick();
+      } finally {
+        b.disabled = false;
+      }
       return;
     }
     if (a === "deljob") {

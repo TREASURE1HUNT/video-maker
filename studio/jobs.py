@@ -171,7 +171,7 @@ def job_dir(jid) -> Path:
     return Path(_jobs[jid]["dir"])
 
 
-HIDDEN = ("dir", "user", "source_path", "recover")
+HIDDEN = ("dir", "user", "source_path", "recover", "retry_without_posting")
 
 
 _GENERIC_CLIP_TEXT = {"wait for it", "loud moment", "clip", "watch till the end"}

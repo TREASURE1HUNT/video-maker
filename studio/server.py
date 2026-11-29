@@ -782,6 +782,34 @@ def create_from_link(body: dict = Body(...)):
 from . import render
 
 
+@app.post("/api/jobs/{jid}/retry")
+def retry_video(jid: str):
+    _need_verified()
+    _throttle("retryjob:" + ctx.uid(), 30, 600)
+    with _create_lock:
+        job = _job_or_404(jid)
+        if job.get("kind") != "video" or job.get("status") != "error" or job.get("clips"):
+            raise HTTPException(409, "Повтор доступен для остановившейся нарезки без готовых клипов.")
+        source = job["source"]
+        if source.get("type") == "url":
+            url = source.get("url", "")
+            if not media.site_allowed(url):
+                raise HTTPException(422, "Сохранённая ссылка больше не подходит. Добавьте видео заново.")
+            try:
+                media.check_youtube(url)
+            except media.YouTubeBlocked as e:
+                raise HTTPException(503, str(e))
+        elif source.get("type") != "file" or not Path(source.get("path") or "").is_file():
+            raise HTTPException(422, "Исходный файл больше не найден. Загрузите видео заново.")
+        _quota()
+        _job_slots()
+        job.pop("resume", None)
+        job.update(status="queued", stage="В очереди на повтор", progress=0.0, error=None,
+                   retry_without_posting=True)
+        jobs.enqueue(job)
+        return jobs.public(job)
+
+
 @app.post("/api/ad-inserts")
 def upload_ad_insert(file: UploadFile = File(...)):
     _need_verified()
