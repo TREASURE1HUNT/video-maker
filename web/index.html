@@ -2570,7 +2570,7 @@ function jobHtml(j) {
     ${busy ? `<div class="bar"><i style="width:${Math.round(j.progress * 100)}%"></i></div><p class="sub">${esc(j.stage)} · ${Math.round(j.progress * 100)}%</p>` : ""}
     ${j.status === "done" && !j.clips.length ? `<p class="sub">${esc(j.stage)}</p>` : ""}
     ${j.kind === "video" && j.status === "error" && !j.clips.length ? `<div class="row"><button class="btn sm" type="button" data-act="retryjob" data-j="${esc(j.id)}">Повторить нарезку</button></div>` : ""}
-    ${j.error ? `<div class="err">${esc(j.error)}<button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source.name || "") + " | " + j.error)}">Пожаловаться</button></div>` : ""}${((_c = j.ai) == null ? void 0 : _c.note) ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}
+    ${j.error ? `<div class="err">${esc(j.error)}${/Нет связи с сервисом ИИ/i.test(j.error) ? ` <a class="lnk" href="/app/settings/ai">Настройки ИИ</a>` : ""}<button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source.name || "") + " | " + j.error)}">Пожаловаться</button></div>` : ""}${((_c = j.ai) == null ? void 0 : _c.note) ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}
     ${j.clips.length ? `<div class="grid">${j.clips.map((c) => clipHtml(j, c)).join("")}</div>` : ""}`;
 }
 const sel = () => S.sel = S.sel || /* @__PURE__ */ new Set();
@@ -2971,7 +2971,7 @@ function aiHints() {
   $("#ai_keyhint").innerHTML = pv.key_url ? `${pv.needs_key ? "Get a key at" : "Set it up at"} <a href="${esc(pv.key_url)}" target="_blank" rel="noopener">${esc(pv.key_url.replace("https://", ""))}</a>. The key stays on this server and is never shown again.` : "Ключ хранится на этом сервере и после сохранения скрывается.";
   $("#ai_model").placeholder = pv.example ? "For example " + pv.example : "Точный идентификатор модели в сервисе";
   $("#ai_base").placeholder = pv.address || "http://127.0.0.1:1234/v1";
-  $("#ai_basewrap").hidden = pv.id !== "custom" && !(same && k.base_url);
+  $("#ai_basewrap").hidden = pv.id === "dahl" || (pv.id !== "custom" && !(same && k.base_url));
 }
 async function drawSettings() {
   const box = $("#sform");
@@ -2990,7 +2990,7 @@ async function drawSettings() {
             <label class="f">Ключ<input id="ai_key" type="password" autocomplete="off" spellcheck="false"><span class="hint" id="ai_keyhint"></span></label>
             <label class="f" id="ai_basewrap">Адрес<input id="ai_base" value="${esc(k.base_url || "")}" spellcheck="false"><span class="hint">Укажите базовый URL API поставщика, обычно оканчивается на /v1.</span></label>
             <label class="f">Модель<span class="with"><input id="ai_model" list="ai_models" value="${esc(k.models.join(", "))}" spellcheck="false"><button class="btn" type="button" data-act="aimodels">Найти модели</button></span>
-              <datalist id="ai_models"></datalist><span class="hint">Выберите быструю недорогую модель. Через запятую можно указать запасную.</span></label>
+              <datalist id="ai_models"></datalist><span class="hint">Для Dahl: вставьте API-ключ, нажмите «Найти модели» и выберите модель. Через запятую можно указать запасную.</span></label>
           </div>
           <div class="row" style="margin-top:20px"><button class="btn primary" data-act="aisave">Сохранить и проверить</button>${k.ready ? `<button class="btn" data-act="aitest">Проверить снова</button>` : ""}</div></section>`;
       aiHints();
@@ -3095,20 +3095,20 @@ async function drawSettings() {
       };
       const card = (pf, name, logo, bg, desc) => {
         const accs = mine(pf), st = setup == null ? void 0 : setup[pf], open = S.setupOpen === pf, g = GUIDE[pf];
-        const act = (ok[pf] ? `<a class="btn sm primary" href="/oauth/${pf}/start">${ic("plus")}${accs.length ? "Добавить ещё" : "Подключить"}</a>` : admin ? `<button class="btn sm primary" data-act="appsetup" data-p="${pf}">${ic("cog")}Настроить</button>` : `<span class="pill">На этом сервере не настроено</span>`) + (ok[pf] && admin ? `<button class="btn sm ghost" data-act="appsetup" data-p="${pf}" title="Настроить интеграцию с ${name}">${ic("cog")}</button>` : "");
+        const act = (ok[pf] ? `<a class="btn sm primary" href="/oauth/${pf}/start">${ic("plus")}${accs.length ? "Добавить аккаунт" : "Войти через " + name}</a>` : admin ? `<button class="btn sm primary" data-act="appsetup" data-p="${pf}">${ic("cog")}Первичная настройка</button>` : `<span class="pill">На этом сервере не настроено</span>`) + (ok[pf] && admin ? `<button class="btn sm ghost" data-act="appsetup" data-p="${pf}" title="Настроить интеграцию с ${name}">${ic("cog")}</button>` : "");
         const panel = open && st ? `<div class="appsetup">
-            <p class="sub">Чтобы подключать аккаунты ${name}, зарегистрируйте сервер в <a href="${g[0]}" target="_blank" rel="noopener">${g[1]}</a>. Это займёт примерно пять минут.</p>
+            <p class="sub">Чтобы подключать аккаунты ${name}, зарегистрируйте сервер в <a href="${g[0]}" target="_blank" rel="noopener">${g[1]}</a>. Это нужно сделать один раз для этой установки.</p>
             <ol>${g[2].map((x) => `<li>${x}</li>`).join("")}</ol>
             <div class="copyrow"><code>${esc(st.redirect)}</code><button class="btn sm" data-act="copytext" data-t="${esc(st.redirect)}">${ic("copy")}Копировать</button></div>
             ${!st.https && !st.desktop && pf !== "youtube" ? `<p class="warnline">${name} принимает только HTTPS-адреса. Настройте домен или туннель с HTTPS и укажите его в PEAKCUT_PUBLIC_URL.</p>` : ""}
             <div class="fields"><label class="f">${esc({ "Client key": "Ключ клиента", "Client ID": "Идентификатор клиента", "Instagram app ID": "ID приложения Instagram" }[st.id_label] || st.id_label)}<input id="app_id" placeholder="${st.ready ? "Saved: " + esc(st.id_hint) + ". Paste a new one to replace it" : ""}" autocomplete="off" spellcheck="false"></label>
               <label class="f">${esc({ "Client secret": "Секрет клиента", "Instagram app secret": "Секрет приложения Instagram" }[st.secret_label] || st.secret_label)}<input id="app_secret" type="password" placeholder="${st.ready ? "Saved. Paste a new one to replace it" : ""}" autocomplete="off"></label></div>
             <p class="sub">${g[3]}</p>
-            <div class="row"><button class="btn primary" data-act="appsave" data-p="${pf}">Сохранить</button><button class="btn ghost" data-act="appsetup" data-p="">Закрыть</button></div></div>` : "";
+            <div class="row"><button class="btn primary" data-act="appsave" data-p="${pf}" data-login="yes">Сохранить и войти</button><button class="btn" data-act="appsave" data-p="${pf}">Только сохранить</button><button class="btn ghost" data-act="appsetup" data-p="">Закрыть</button></div></div>` : "";
         return `<div class="appcard"><span class="applogo" style="background:${bg}">${logo}</span>
           <div class="apptx"><b>${name}</b><span>${desc}</span>${listOf(accs)}</div><div class="appact">${act}</div>${panel}</div>`;
       };
-      body.innerHTML = `<section class="set-sec"><h2>Подключённые приложения</h2><p class="help">Подключите аккаунты для публикации клипов. Нажмите «Подключить», войдите на сайте платформы и вернитесь сюда. video maker не получает ваши пароли. Затем укажите аккаунты для публикации в настройках каждого автора.</p>
+      body.innerHTML = `<section class="set-sec"><h2>Подключённые приложения</h2><p class="help">Подключите аккаунты для публикации клипов. Если платформа настроена, нажмите «Войти через …» и подтвердите доступ на её сайте. video maker не получает ваши пароли. Затем укажите аккаунты для публикации в настройках каждого автора.</p>
         <div class="apps">
           ${card("youtube", "YouTube", yt, "#FF0000", "Публикуйте клипы на своём канале в формате Shorts.")}
           ${card("instagram", "Instagram", ig, "linear-gradient(45deg,#F58529,#DD2A7B,#8134AF)", "Публикуйте клипы в формате Reels. Нужен аккаунт автора или компании.")}
@@ -4004,7 +4004,11 @@ document.addEventListener("click", async (e) => {
       await send("/api/apps", { platform: d.p, client_id: $("#app_id").value, client_secret: $("#app_secret").value }, "PUT");
       S.setupOpen = "";
       S.status = await api("/api/status");
-      toast("Saved. People can connect now.", "ok");
+      if (d.login === "yes" && S.status.connect && S.status.connect[d.p]) {
+        location.href = "/oauth/" + encodeURIComponent(d.p) + "/start";
+        return;
+      }
+      toast("Настройки платформы сохранены.", "ok");
       return drawSettings();
     }
     if (a === "bell") return openBell();

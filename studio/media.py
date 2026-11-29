@@ -259,12 +259,29 @@ def _staged_download(download_fn):
     """On Windows, isolate FFmpeg and yt-dlp work from paths with spaces or non-ASCII."""
     @wraps(download_fn)
     def wrapped(url, folder, *args, **kwargs):
+        def fetch(target):
+            for attempt in range(3):
+                try:
+                    return download_fn(url, target, *args, **kwargs)
+                except Exception as err:
+                    cause = str(err).lower()
+                    cancelled = isinstance(err, (YouTubeBlocked, FileNotFoundError))
+                    transient = isinstance(err, (ConnectionError, TimeoutError)) or any(
+                        item in cause for item in ("winerror 10054", "connection reset", "remote end closed",
+                                                   "timed out", "incompleteread", "connection aborted")
+                    )
+                    if cancelled or not transient:
+                        raise
+                    if attempt == 2:
+                        raise RuntimeError("Источник видео разорвал соединение или не ответил после трёх попыток.") from err
+                    time.sleep(3 * (attempt + 1))
+
         path = str(folder.resolve())
         if os.name != "nt" or (path.isascii() and not any(c.isspace() for c in path) and "%" not in path):
-            return download_fn(url, folder, *args, **kwargs)
+            return fetch(folder)
         folder.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="vm-download-") as scratch:
-            result = download_fn(url, Path(scratch), *args, **kwargs)
+            result = fetch(Path(scratch))
             dest = folder / result.name
             shutil.move(str(result), str(dest))
             return dest

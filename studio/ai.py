@@ -22,7 +22,9 @@ import httpx
 from . import config
 
 # name -> (label shown on the pages, address, how it is spoken to, where to get a key, an example model id)
+DAHL_BASE = "https://inference.dahl.global/v1"
 PROVIDERS = {
+    "dahl": ("Dahl", DAHL_BASE, "openai", "https://inference.dahl.global/", ""),
     "gemini": ("Gemini", "https://generativelanguage.googleapis.com/v1beta/models", "gemini", "https://aistudio.google.com/apikey", "gemini-2.5-flash"),
     "openai": ("OpenAI", "https://api.openai.com/v1", "openai", "https://platform.openai.com/api-keys", "gpt-4o-mini"),
     "xai": ("Grok", "https://api.x.ai/v1", "openai", "https://console.x.ai", "grok-4"),
@@ -64,9 +66,12 @@ def current() -> dict:
     """Provider, models, address and key: what the dashboard saved, or else what .env says."""
     d = _from_dashboard()
     p = str(d.get("provider") or config.AI_PROVIDER or "").strip().lower()
+    saved_address = (str(d.get("base_url") or "") if d.get("provider") else config.AI_BASE_URL).rstrip("/")
+    if p == "custom" and saved_address == DAHL_BASE:
+        p = "dahl"
     return {"provider": ALIASES.get(p, p),
             "models": list(d["models"]) if d.get("provider") else list(config.AI_MODELS),
-            "base_url": (str(d.get("base_url") or "") if d.get("provider") else config.AI_BASE_URL).rstrip("/"),
+            "base_url": DAHL_BASE if p == "dahl" else saved_address,
             "key": str(d["key"]) if d.get("provider") and "key" in d else config.ai_key()}
 
 
@@ -95,7 +100,7 @@ def key_balance() -> dict:
     """Read balance only from the configured provider's known, first-party endpoint."""
     c = current()
     address = (c["base_url"] or PROVIDERS.get(c["provider"], ("", ""))[1]).rstrip("/")
-    if address != "https://inference.dahl.global/v1":
+    if address != DAHL_BASE:
         return {"state": "unsupported"}
     if not c["key"]:
         return {"state": "missing"}
@@ -143,6 +148,8 @@ def save(provider_id: str, model_ids, address: str = "", new_key=None) -> dict:
     if any(not re.fullmatch(r"[\w.\-:/@]+", m) for m in ms):
         raise ValueError("A model id has letters, digits and . - : / only.")
     address = str(address or "").strip().rstrip("/")[:300]
+    if p == "dahl":
+        address = DAHL_BASE
     if address and not re.fullmatch(r"https?://[^\s]+", address):
         raise ValueError("The address has to start with http:// or https://")
     if p == "custom" and not address:
@@ -172,6 +179,8 @@ def list_models(provider_id=None, address=None, with_key=None) -> list:
         raise ValueError("Choose one of the AI services in the list.")
     k = str(with_key or "").strip() or (c["key"] if c["provider"] == p else "")
     base = str(address or "").strip().rstrip("/") or (c["base_url"] if c["provider"] == p else "") or PROVIDERS[p][1]
+    if p == "dahl":
+        base = DAHL_BASE
     if not base:
         raise ValueError("Enter the service's address first.")
     how = PROVIDERS[p][2]
