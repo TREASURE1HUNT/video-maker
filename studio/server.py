@@ -1391,6 +1391,38 @@ def go_live(cid: str, body: dict = Body(default={})):
         raise HTTPException(400, str(e))
 
 
+@app.post("/api/live/start")
+def start_live_link(body: dict = Body(...)):
+    _need_verified()
+    _quota()
+    _throttle("live-link:" + ctx.uid(), 10, 60)
+    url = live.normalize(str(body.get("url") or "").strip()[:500])
+    if not media.site_allowed(url) or creators.platform_key(url) not in {"youtube", "twitch"}:
+        raise HTTPException(400, "Вставьте ссылку на прямой эфир Twitch или YouTube.")
+    cid = str(body.get("creator") or "")
+    c = creators.get(cid) if cid else None
+    if cid and not c:
+        raise HTTPException(404, "Автор не найден.")
+    if not _lookups.acquire(blocking=False):
+        raise HTTPException(429, "Слишком много проверок ссылок. Попробуйте через несколько секунд.")
+    try:
+        info = media.info(url)
+    except Exception as e:
+        raise HTTPException(422, "Не удалось открыть эфир: " + safe.friendly(e, 180))
+    finally:
+        _lookups.release()
+    if not info["is_live"]:
+        raise HTTPException(409, "Эфир сейчас не идёт. Для записи прошедшего эфира нажмите «Создать клипы».")
+    if c is None:
+        c = {**creators.DEFAULTS, "id": None, "name": (info["uploader"] or info["title"] or "Эфир")[:100],
+             "lang": "ru"}
+    try:
+        with _create_lock:
+            return jobs.public(live.start_session(c, url))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.post("/api/live/{jid}/stop")
 def stop_live(jid: str):
     s = live.mine(jid)

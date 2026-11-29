@@ -1778,6 +1778,7 @@ function drawAdd(variant) {
   })], "")}
       <button type="button" class="chip" data-act="toggleopts" aria-expanded="false">${ic("sliders")}Параметры</button>
       <span class="grow"></span><span class="hint">или перетащите сюда видеофайл</span>
+      <button type="button" class="btn" data-act="linklive">${ic("radio")}Нарезать эфир</button>
       <button class="btn primary" id="goBtn">${ic("scissors")}Создать клипы</button>
     </div>
     <div class="composer-opts" inert><div class="og">
@@ -2533,7 +2534,7 @@ function liveHtml(j) {
   return `<div class="livecard">
     <div class="lc-head"><div class="lc-title"><span class="pill live"><span class="dot"></span>Эфир</span>
         <h3>${esc(j.title || j.source.name)}</h3><p class="sub">${esc(j.uploader)}${j.uploader ? " · " : ""}${esc(j.stage)}</p></div>
-      <div class="lc-acts"><button class="btn primary" data-act="clipnow" data-j="${j.id}" data-s="30">${ic("scissors")}Clip last 30s</button>
+      <div class="lc-acts"><button class="btn primary" data-act="clipnow" data-j="${j.id}" data-s="30">${ic("scissors")}Последние 30 секунд</button>
         <button class="btn" data-act="clipnow" data-j="${j.id}" data-s="60">Последняя минута</button>
         <button class="btn danger" data-act="stoplive" data-j="${j.id}">${ic("stop")}Stop</button></div></div>
     <div class="stats"><div class="stat"><b>${fmt(L.elapsed)}</b><span>Записано</span></div><div class="stat"><b>${Math.round(L.buffer_sec / 60)} min</b><span>В буфере</span></div>
@@ -3916,6 +3917,28 @@ document.addEventListener("click", async (e) => {
       render();
       toast("Запись остановлена. Готовые клипы сохранены.", "ok");
       api(`/api/live/${d.j}/stop`, { method: "POST" }).catch((e2) => toast(e2.message, "bad")).finally(tick);
+      return;
+    }
+    if (a === "linklive") {
+      const input = $("#url"), links = att().links.filter(x => x.state !== "done");
+      const url = input.value.trim() || (links.length === 1 ? links[0].url : "");
+      if (!url) {
+        input.focus();
+        return toast("Вставьте одну ссылку на прямой эфир Twitch или YouTube.", "bad");
+      }
+      b.disabled = true;
+      const original = b.innerHTML;
+      b.textContent = "Проверяем эфир…";
+      try {
+        const cid = targetCreator();
+        await send("/api/live/start", {url, creator:cid});
+        await tick();
+        go(cid ? "c:" + cid : "library", "clips");
+        toast("Запись эфира началась. Кнопки последних 30 и 60 секунд станут доступны по мере заполнения буфера.", "ok");
+      } finally {
+        b.disabled = false;
+        b.innerHTML = original;
+      }
       return;
     }
     if (a === "clipnow") {
