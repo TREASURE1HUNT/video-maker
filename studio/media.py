@@ -255,6 +255,28 @@ def save_thumb(job_dir: Path, url: str = "", video: Path = None) -> bool:
     return False
 
 
+def windows_file_busy(error):
+    return getattr(error, "winerror", None) in (32, 33) or bool(re.search(r"\bWinError (32|33)\b", str(error), re.I))
+
+
+def retry_file_busy(action):
+    for attempt in range(5):
+        try:
+            return action()
+        except OSError as error:
+            if not windows_file_busy(error) or attempt == 4:
+                raise
+            time.sleep(.15 * (attempt + 1))
+
+
+def discard_temp_file(path):
+    try:
+        retry_file_busy(lambda: path.unlink(missing_ok=True))
+    except OSError as error:
+        if not windows_file_busy(error):
+            raise
+
+
 def _staged_download(download_fn):
     """On Windows, isolate FFmpeg and yt-dlp work from paths with spaces or non-ASCII."""
     @wraps(download_fn)
@@ -270,20 +292,23 @@ def _staged_download(download_fn):
                         item in cause for item in ("winerror 10054", "connection reset", "remote end closed",
                                                    "timed out", "incompleteread", "connection aborted")
                     )
-                    if cancelled or not transient:
+                    busy = windows_file_busy(err)
+                    if cancelled or not (transient or busy):
                         raise
                     if attempt == 2:
+                        if busy:
+                            raise RuntimeError("Windows удерживает файл загрузки. Закройте программу, которая его использует, и повторите нарезку.") from err
                         raise RuntimeError("Источник видео разорвал соединение или не ответил после трёх попыток.") from err
-                    time.sleep(3 * (attempt + 1))
+                    time.sleep((1 if busy else 3) * (attempt + 1))
 
         path = str(folder.resolve())
         if os.name != "nt" or (path.isascii() and not any(c.isspace() for c in path) and "%" not in path):
             return fetch(folder)
         folder.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="vm-download-") as scratch:
+        with tempfile.TemporaryDirectory(prefix="vm-download-", ignore_cleanup_errors=True) as scratch:
             result = fetch(Path(scratch))
             dest = folder / result.name
-            shutil.move(str(result), str(dest))
+            retry_file_busy(lambda: shutil.move(str(result), str(dest)))
             return dest
     return wrapped
 

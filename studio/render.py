@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from . import config, roman
-from .media import NO_WINDOW, run
+from .media import NO_WINDOW, retry_file_busy, run
 
 W, H = config.OUT_W, config.OUT_H
 
@@ -326,7 +326,7 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     encoders = []
     if _qsv_ok is not False:
         encoders.append(("qsv", ["nv12", "-c:v", "h264_qsv", "-global_quality", "23", "-preset", "fast"]))
-    encoders.append(("x264", ["yuv420p", "-c:v", "libx264", "-crf", "21", "-preset", "veryfast"]))
+    encoders.append(("x264", ["yuv420p", "-c:v", "libx264", "-crf", "21", "-preset", "superfast"]))
     err = None
     for label, enc in encoders:
         p = subprocess.run(base + enc + [f"{name}.mp4"], cwd=work, capture_output=True, text=True,
@@ -348,7 +348,7 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     if postroll_path:
         _append_postroll(work, name, postroll_path)
     for ext in ("mp4", "jpg", "ass"):
-        shutil.move(str(work / f"{name}.{ext}"), str(out_dir / f"{name}.{ext}"))
+        retry_file_busy(lambda: shutil.move(str(work / f"{name}.{ext}"), str(out_dir / f"{name}.{ext}")))
     return {"file": f"{name}.mp4", "cover": f"{name}.jpg", "layout_used": layout}
 
 
@@ -389,7 +389,7 @@ def _add_video_ad(work, name, ad_path, percent):
     run(["ffmpeg", "-v", "error", "-y", "-i", str(clip), "-protocol_whitelist", "file",
          "-format_whitelist", "mov,matroska,webm", "-i", str(ad_path), "-filter_complex_threads", "1",
          "-filter_complex", ";".join(f), "-map", "[v]", "-map", "[a]", "-map_metadata", "0",
-         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-movflags", "+faststart",
+         "-c:v", "libx264", "-preset", "superfast", "-crf", "21", "-c:a", "aac", "-movflags", "+faststart",
          str(work / "with-ad.mp4")], cwd=work, timeout=RENDER_SECONDS)
     (work / "with-ad.mp4").replace(clip)
 
@@ -411,7 +411,7 @@ def _append_postroll(work, name, ad_path):
     run(["ffmpeg", "-v", "error", "-y", "-i", str(clip), "-protocol_whitelist", "file",
          "-format_whitelist", "mov,matroska,webm", "-i", str(ad_path), "-filter_complex_threads", "1",
          "-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]", "-map_metadata", "0",
-         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-movflags", "+faststart",
+         "-c:v", "libx264", "-preset", "superfast", "-crf", "21", "-c:a", "aac", "-movflags", "+faststart",
          str(output)], cwd=work, timeout=RENDER_SECONDS)
     output.replace(clip)
 

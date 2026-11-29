@@ -240,7 +240,12 @@ def save(job):
         else:
             return
         tmp = d / "job.json.tmp"
-        tmp.write_text(text, encoding="utf-8")
+        try:
+            media.retry_file_busy(lambda: tmp.write_text(text, encoding="utf-8"))
+        except OSError as error:
+            if media.windows_file_busy(error):
+                return
+            raise
         _put_in_place(tmp, d / "job.json")
 
 
@@ -712,7 +717,7 @@ def _fetch_piece(job, clip, full_audio):
         wav = d / "clips" / f"{clip['id']}.wav"
         media.extract_audio(piece, wav)
         part = media.load_audio(wav)
-        wav.unlink(missing_ok=True)
+        media.discard_temp_file(wav)
         meta = media.probe(piece)
         off = media.find_offset(full_audio, part, want)
         clip.update(src=str(piece), src_offset=round(off, 2), src_end=round(off + meta["duration"], 2))
@@ -807,9 +812,9 @@ def _run_job(job):
     wav = d / "audio.wav"
     media.extract_audio(audio_file, wav)
     audio = media.load_audio(wav)
-    wav.unlink(missing_ok=True)
+    media.discard_temp_file(wav)
     if src["type"] == "url":
-        audio_file.unlink(missing_ok=True)
+        media.discard_temp_file(audio_file)
     if not job["duration"]:
         job["duration"] = len(audio) / 16000
     lo = int((o["range_start"] or 0) * 16000)
