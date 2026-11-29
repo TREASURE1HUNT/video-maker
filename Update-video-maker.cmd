@@ -1,0 +1,72 @@
+@echo off
+setlocal
+set "VM_UPDATER=%~f0"
+set "VM_UPDATE_MODE=%~1"
+powershell.exe -NoLogo -NoProfile -Command "$c=[IO.File]::ReadAllText($env:VM_UPDATER); & ([scriptblock]::Create(($c -split '(?m)^:PAYLOAD\r?$',2)[1]))"
+set "rc=%errorlevel%"
+if /I not "%~1"=="--check" pause
+exit /b %rc%
+:PAYLOAD
+$ErrorActionPreference = 'Stop'
+try {
+    $root = Split-Path -LiteralPath $env:VM_UPDATER
+    $launcher = Join-Path $root 'Start-video-maker.cmd'
+    $checkout = Join-Path $root '.vm'
+    $venv = Join-Path $root '.venv\Scripts\python.exe'
+    $settings = Join-Path $root 'update-repo.txt'
+    if (!(Test-Path -LiteralPath $settings)) { throw 'Missing update-repo.txt.' }
+    $repo = [IO.File]::ReadAllText($settings).Trim()
+    if ($repo -notmatch '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$') { throw 'Set OWNER/REPOSITORY in update-repo.txt.' }
+    $remote = "https://github.com/$repo.git"
+    if (!(Test-Path -LiteralPath (Join-Path $checkout '.git'))) { throw 'Run Start-video-maker.cmd once before using the updater.' }
+    $env:GIT_TERMINAL_PROMPT = '0'
+    $git = Get-Command git.exe -ErrorAction SilentlyContinue
+    if (!$git) {
+        $portable = Join-Path $root '.vm-tools\mingit-2.56.1\cmd\git.exe'
+        if (!(Test-Path -LiteralPath $portable -PathType Leaf)) { throw 'Run Start-video-maker.cmd once to set up Git.' }
+        $git = Get-Command $portable
+    }
+    $head = & $git.Source -C $checkout rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Run Start-video-maker.cmd once to set up the local checkout.' }
+    $origin = & $git.Source -C $checkout remote get-url origin
+    if ($LASTEXITCODE -ne 0 -or $origin -cne $remote) { throw 'Unexpected GitHub remote.' }
+    $dirty = & $git.Source -C $checkout status --porcelain
+    if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Local code changes detected; update skipped.' }
+    & $git.Source -C $checkout -c credential.interactive=never fetch --quiet --no-tags origin main
+    if ($LASTEXITCODE -ne 0) { throw 'Could not reach GitHub. The installed version was not changed.' }
+    $latest = & $git.Source -C $checkout rev-parse FETCH_HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read the fetched version.' }
+    Write-Host "Installed: $head"
+    Write-Host "GitHub:    $latest"
+    if ($head -eq $latest) { Write-Host 'Already up to date.'; exit 0 }
+    & $git.Source -C $checkout merge-base --is-ancestor $head $latest
+    if ($LASTEXITCODE -ne 0) { throw 'Update is not a fast-forward. Installed version was not changed.' }
+    if ($env:VM_UPDATE_MODE -eq '--check') { Write-Host 'Update available.'; exit 0 }
+    $listeners = @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)
+    if ($listeners.Count) {
+        $ids = @($listeners.OwningProcess | Select-Object -Unique)
+        if ($ids.Count -ne 1) { throw 'Port 8765 has multiple listeners. Update skipped.' }
+        $server = Get-CimInstance Win32_Process -Filter "ProcessId=$($ids[0])"
+        $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($server.ParentProcessId)"
+        if ($server.CommandLine -notmatch '\s-m\s+studio\.server\s*$' -or
+            ($server.ExecutablePath -ne $venv -and $parent.ExecutablePath -ne $venv)) {
+            throw 'Port 8765 is not owned by this installation. Update skipped.'
+        }
+        Write-Host 'Finish any active jobs before restarting. Type YES to update and restart.'
+        if ((Read-Host) -cne 'YES') { Write-Host 'Update cancelled.'; exit 0 }
+        $still = Get-CimInstance Win32_Process -Filter "ProcessId=$($ids[0])"
+        if (!$still -or $still.CreationDate -ne $server.CreationDate) { throw 'Server changed while waiting. Run the updater again.' }
+        Stop-Process -Id $ids[0]
+        Wait-Process -Id $ids[0] -Timeout 10 -ErrorAction SilentlyContinue
+    }
+    $env:PEAKCUT_PORT = '8765'
+    & $launcher --check
+    if ($LASTEXITCODE -ne 0) { throw 'The launcher reported a startup error.' }
+    $after = & $git.Source -C $checkout rev-parse HEAD
+    if ($LASTEXITCODE -ne 0 -or $after -eq $head) { throw 'The launcher did not apply the update.' }
+    Write-Host "Updated to $after. Open http://127.0.0.1:8765/app"
+} catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}
+exit 0
