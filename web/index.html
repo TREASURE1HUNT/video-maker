@@ -2720,20 +2720,20 @@ function drawJobs() {
 }
 function costHint(every) {
   every = Number(every) || 3;
-  return `About ${Math.round(60 / every * 2)} AI calls per live hour at most. Each check covers everything since the last one, so slower checks don't miss moments; they find them later.`;
+  return `До ${Math.round(60 / every * 2)} запросов к ИИ в час при плановых проверках. Каждый запрос охватывает весь отрезок с предыдущей проверки: при большем интервале моменты будут найдены позже.`;
 }
 function channelRows(c) {
   const chs = c.channels || {}, many = Object.keys(chs).length > 1;
   return Object.keys(PLAT).map((k) => {
     const url = chs[k], pr = (c.profiles || {})[k];
-    if (!url) return `<div class="chan">${platLogo(k)}<input id="chan_${k}" placeholder="${PLAT[k].hint}" aria-label="${PLAT[k].name} channel link">
+    if (!url) return `<div class="chan">${platLogo(k)}<input id="chan_${k}" placeholder="${PLAT[k].hint}" aria-label="Ссылка на канал ${PLAT[k].name}">
       <button class="btn sm" data-act="chadd" data-p="${k}">Подключить</button></div>`;
     const ok = pr && pr.channel === url;
     return `<div class="chan">${platLogo(k)}${ok && pr.pic ? `<img class="pic" src="${avatarUrl(c, k)}" alt="">` : ""}
-      <div class="who"><b>${esc(ok && pr.name ? pr.name : url)}</b><span>${esc([PLAT[k].name, ok ? pr.followers : "Looking it up…"].filter(Boolean).join(" · "))}</span></div>
+      <div class="who"><b>${esc(ok && pr.name ? pr.name : url)}</b><span>${esc([PLAT[k].name, ok ? pr.followers : "Проверяем канал…"].filter(Boolean).join(" · "))}</span></div>
       ${ok && pr.live_at ? pr.live ? `<span class="sbadge live"><i></i>Эфир${pr.viewers ? " · " + fmtK(pr.viewers) : ""}</span>` : `<span class="sbadge">Не в эфире</span>` : ""}
-      ${many ? `<label class="main" title="Start recording uses this channel unless another one is live"><input type="radio" name="mainch" data-act="chmain" data-p="${k}" ${c.channel === url ? "checked" : ""}>Источники записи</label>` : ""}
-      <button class="btn sm icon ghost" data-act="chdel" data-p="${k}" title="Удалить" aria-label="Remove ${PLAT[k].name} channel">${ic("x")}</button></div>`;
+      ${many ? `<label class="main" title="Запись начнётся с этого канала, если другой канал автора не в эфире"><input type="radio" name="mainch" data-act="chmain" data-p="${k}" ${c.channel === url ? "checked" : ""}>Источники записи</label>` : ""}
+      <button class="btn sm icon ghost" data-act="chdel" data-p="${k}" title="Удалить" aria-label="Удалить канал ${PLAT[k].name}">${ic("x")}</button></div>`;
   }).join("");
 }
 async function saveChannels(chs, main) {
@@ -2752,31 +2752,31 @@ function drawCreatorForm() {
   const c = creator(), box = $("#cform");
   if (!c || !box) return;
   const A = S.accounts;
-  box.innerHTML = `<div class="card"><h2>Трансляция автора</h2><p class="help">Where to record from, and whether to start by itself.</p>
+  box.innerHTML = `<div class="card"><h2>Трансляция автора</h2><p class="help">Выберите каналы и настройте запуск записи.</p>
       <div class="chans">${channelRows(c)}</div>
       <div class="fields" style="margin-top:14px"><label class="sw span"><input type="checkbox" data-k="auto_watch" ${c.auto_watch ? "checked" : ""}><span>Начинать запись автоматически при выходе в эфир<small>Первая проверка сразу, затем каждые две минуты.</small></span></label>
-        <label class="f">Язык речи автора<select data-k="lang">${opts(Object.fromEntries(Object.keys(speechLangs()).map((k) => [k, langName(k)])), c.lang || "en")}</select><small class="sub" style="font-weight:400">Used for live recordings and as the choice for their videos.${c.lang && c.lang !== "en" && ((_a = speechLangs()[c.lang]) == null ? void 0 : _a.state) !== "ready" ? " Its speech model isn't added yet: see Settings → Speech models." : ""}</small></label></div></div>
-    <div class="card"><h2>Как ИИ выбирает моменты</h2><p class="help">Two separate AI checks. The words judge reads only what was said. The reaction judge sees only how loud the streamer got and how busy chat was, never the words.</p>
+        <label class="f">Язык речи автора<select data-k="lang">${opts(Object.fromEntries(Object.keys(speechLangs()).map((k) => [k, ({ en: "Английский", ru: "Русский", ar: "Арабский" })[k] || langName(k)])), c.lang || "en")}</select><small class="sub" style="font-weight:400">Используется для эфиров и видео автора.${c.lang && c.lang !== "en" && ((_a = speechLangs()[c.lang]) == null ? void 0 : _a.state) !== "ready" ? " Модель речи не установлена. Откройте «Настройки → Модели речи»." : ""}</small></label></div></div>
+    <div class="card"><h2>Как ИИ выбирает моменты</h2><p class="help">ИИ оценивает расшифровку речи и отдельно реакцию — громкость и активность чата.</p>
       <div class="fields">
-        <label class="f">Период проверки трансляции<select data-k="ai_every_min">${opts({ 1: "1 minute", 2: "2 minutes", 3: "3 minutes", 5: "5 minutes", 10: "10 minutes" }, c.ai_every_min || 3)}</select><small class="sub" id="costhint" style="font-weight:400">${costHint(c.ai_every_min)}</small></label>
-        <p class="help span" style="margin:0">On top of that, the AI always looks straight away when the stream suddenly gets louder or chat gets busier, and when someone says "clip" or "clip it".</p>
+        <label class="f">Период проверки трансляции<select data-k="ai_every_min">${opts({ 1: "1 минута", 2: "2 минуты", 3: "3 минуты", 5: "5 минут", 10: "10 минут" }, c.ai_every_min || 3)}</select><small class="sub" id="costhint" style="font-weight:400">${costHint(c.ai_every_min)}</small></label>
+        <p class="help span" style="margin:0">Резкий скачок громкости или активности чата запускает внеплановую проверку. Фразы-триггеры можно задать ниже.</p>
         <label class="f">Максимум клипов из эфира в час<input data-k="live_per_hour" type="number" min="1" max="60" value="${c.live_per_hour}"></label>
-        <label class="f">Создавать клип, когда<select data-k="decide_mode">${opts({ both: "Both judges say yes", either: "Both say yes, or the words judge is very sure (90+)" }, c.decide_mode)}</select></label>
-        <label class="f">Words judge must score at least<input data-k="min_score" type="number" min="0" max="100" value="${c.min_score}"></label>
-        <label class="f">Make sure there's a live clip at least every<select data-k="must_clip_min">${opts({ 0: "Off", 15: "15 minutes", 30: "30 minutes", 60: "1 hour", 120: "2 hours" }, c.must_clip_min)}</select></label>
-        <label class="f">Minimum gap between live clips (minutes)<input data-k="min_gap_min" type="number" min="0" max="60" value="${c.min_gap_min}"></label>
-        <label class="f span">Always clip the last 30 seconds when someone says<input data-k="trigger_words" value="${esc(c.trigger_words)}" placeholder="clip that, clip it"><small class="sub" style="font-weight:400">Separate phrases with commas. Matched on the transcript, so it needs no AI call.</small></label>
+        <label class="f">Создавать клип, когда<select data-k="decide_mode">${opts({ both: "Обе проверки рекомендуют клип", either: "Обе проверки рекомендуют клип или оценка речи не ниже 90" }, c.decide_mode)}</select></label>
+        <label class="f">Минимальная оценка по речи<input data-k="min_score" type="number" min="0" max="100" value="${c.min_score}"></label>
+        <label class="f">Создавать хотя бы один клип каждые<select data-k="must_clip_min">${opts({ 0: "Выключено", 15: "15 минут", 30: "30 минут", 60: "1 час", 120: "2 часа" }, c.must_clip_min)}</select></label>
+        <label class="f">Минимальный интервал между клипами эфира (мин.)<input data-k="min_gap_min" type="number" min="0" max="60" value="${c.min_gap_min}"></label>
+        <label class="f span">Вырезать последние 30 секунд, если прозвучала фраза<input data-k="trigger_words" value="${esc(c.trigger_words)}" placeholder="нарежь это, сделай клип"><small class="sub" style="font-weight:400">Разделяйте фразы запятыми. Они ищутся в расшифровке без запроса к ИИ.</small></label>
       </div></div>
-    <div class="card"><h2>Клипы</h2><p class="help">How this creator's clips look.</p>
+    <div class="card"><h2>Клипы</h2><p class="help">Оформление новых клипов этого автора.</p>
       <div class="fields"><label class="sw span"><input type="checkbox" data-k="captions" data-caption-toggle ${c.captions === false ? "" : "checked"}>Создать субтитры</label>
-        <label class="f">Стиль субтитров<select data-k="style" data-caption-style ${c.captions === false ? "disabled" : ""}>${opts(S.status.styles, c.style)}</select></label>
-        <label class="f">Компоновка<select data-k="layout">${opts(S.status.layouts, c.layout)}</select></label>
-        <label class="f">Игра<input data-k="game" value="${esc(c.game || "")}" placeholder="Read from the title"><small class="sub" style="font-weight:400">Left empty, the game is read from the stream's title. Set it for a streamer whose title says nothing: GTA 6, Fortnite, Elden Ring.</small></label>
+        <label class="f">Стиль субтитров<select data-k="style" data-caption-style ${c.captions === false ? "disabled" : ""}>${opts({ bounce: "Прыгающие", hype: "Акцентные", clean: "Лаконичные" }, c.style)}</select></label>
+        <label class="f">Компоновка<select data-k="layout">${opts(LAYOUT_SHORT, c.layout)}</select></label>
+        <label class="f">Игра<input data-k="game" value="${esc(c.game || "")}" placeholder="Определить по названию"><small class="sub" style="font-weight:400">Если поле пустое, игра определяется по названию эфира. Её можно указать вручную: GTA 6, Fortnite или Elden Ring.</small></label>
         <label class="f">Минимальная длина клипа (сек.)<input data-k="min_len" type="number" value="${c.min_len}"></label>
         <label class="f">Максимальная длина клипа (сек.)<input data-k="max_len" type="number" value="${c.max_len}"></label>
         <label class="f">Клипов на видео<input data-k="max_clips" type="number" value="${c.max_clips}"></label>
-        <label class="f span">Крупный текст на каждом клипе<input data-k="hook_text" maxlength="60" value="${esc(c.hook_text || "")}" placeholder="Если оставить пустым, ИИ предложит свой вариант для каждого клипа"><small class="sub" style="font-weight:400">For a campaign that asks for a set line on every clip. It is shown exactly as typed.</small></label>
-        <label class="f span">Описание для каждого клипа<textarea data-k="description_text" rows="3" maxlength="2000" placeholder="Если оставить пустым, ИИ предложит свой вариант для каждого клипа">${esc(c.description_text || "")}</textarea><small class="sub" style="font-weight:400">Written once, used as the description of every clip of this creator, exactly as typed. It is posted as it is, without the AI's hashtags.</small></label>
+        <label class="f span">Крупный текст на каждом клипе<input data-k="hook_text" maxlength="60" value="${esc(c.hook_text || "")}" placeholder="Если оставить пустым, ИИ предложит свой вариант для каждого клипа"><small class="sub" style="font-weight:400">Введённый текст появится на каждом клипе без изменений.</small></label>
+        <label class="f span">Описание для каждого клипа<textarea data-k="description_text" rows="3" maxlength="2000" placeholder="Если оставить пустым, ИИ предложит свой вариант для каждого клипа">${esc(c.description_text || "")}</textarea><small class="sub" style="font-weight:400">Это описание добавится ко всем клипам автора без изменений и без хештегов от ИИ.</small></label>
         <label class="f">Сколько минут эфира хранить<input data-k="buffer_min" type="number" value="${c.buffer_min}"></label></div>
         <fieldset class="ob insert-options" style="margin-top:16px"><legend class="ot">Вставки автора</legend>
           <p class="sub">Используются в новых клипах из видео и эфиров этого автора. Форматы MP4, MOV, MKV, WEBM — до 30 секунд и 50 МБ.</p>
@@ -2788,18 +2788,18 @@ function drawCreatorForm() {
             ${c.postroll_id ? '<label class="ck"><input type="checkbox" id="creator_postroll_remove">Удалить сохранённый постролл</label>' : ""}
           </div>
         </fieldset></div>
-    <div class="card"><h2>Публикация</h2><p class="help">${A.length ? "Choose the accounts this creator's clips go to. One account can be shared by several creators." : "No accounts are connected yet. Connect one in Settings, then come back."}</p>
-      ${A.length ? `<div class="row" style="margin-bottom:16px">${A.map((a) => `<label class="ck"><input type="checkbox" data-acc value="${esc(a.id)}" ${c.accounts.includes(a.id) ? "checked" : ""}>${esc(a.label)} · ${esc(a.name)}</label>`).join("")}</div>` : `<button class="btn" data-act="go" data-v="settings" style="margin-bottom:16px">${ic("cog")}Open Settings</button>`}
+    <div class="card"><h2>Публикация</h2><p class="help">${A.length ? "Выберите аккаунты для публикации клипов автора. Один аккаунт можно привязать к нескольким авторам." : "Аккаунты пока не подключены. Подключите их в настройках."}</p>
+      ${A.length ? `<div class="row" style="margin-bottom:16px">${A.map((a) => `<label class="ck"><input type="checkbox" data-acc value="${esc(a.id)}" ${c.accounts.includes(a.id) ? "checked" : ""}>${esc(a.label)} · ${esc(a.name)}</label>`).join("")}</div>` : `<button class="btn" data-act="go" data-v="settings" style="margin-bottom:16px">${ic("cog")}Открыть настройки</button>`}
       <div class="fields"><label class="sw span"><input type="checkbox" data-k="autopost" ${c.autopost ? "checked" : ""}><span>Публиковать новые клипы автоматически<small>Клипы с высокой оценкой публикуются без подтверждения.</small></span></label>
         <label class="f">Минимальная оценка для автопубликации<input data-k="post_min_score" type="number" min="0" max="100" value="${c.post_min_score}"></label>
         <label class="f">Интервал между публикациями на одном аккаунте (мин.)<input data-k="post_gap_min" type="number" value="${c.post_gap_min}"></label>
         <label class="f">Максимум публикаций на аккаунт в день<input data-k="daily_cap" type="number" value="${c.daily_cap}"></label>
-        <label class="f">Кто видит публикации (YouTube, TikTok)<select data-k="privacy">${opts({ public: "Public", unlisted: "Unlisted", private: "Private" }, c.privacy)}</select></label>
-        <label class="f">Campaign pay per 1,000 views ($)<input data-k="rate_per_1k" type="number" step="0.1" min="0" value="${c.rate_per_1k}"></label>
-        <label class="f span">Строка для каждой публикации (авторство, тег кампании)<input data-k="post_footer" value="${esc(c.post_footer)}" placeholder="Clipped from @streamer"></label></div></div>
-    <div class="card danger-card"><h2>Удалить автора</h2><p class="help">Removes ${esc(c.name)}, their settings and every video and clip filed under them. This cannot be undone.</p>
-      <button class="btn danger" data-act="delcreator">${ic("trash")}Delete creator</button></div>
-    <div class="savebar" id="savebar"><span>${ic("warn")}You have unsaved changes</span><button class="btn ghost" data-act="cdiscard">Отменить изменения</button><button class="btn primary" data-act="csave">${ic("check")}Save changes</button></div>`;
+        <label class="f">Кто видит публикации (YouTube, TikTok)<select data-k="privacy">${opts({ public: "Для всех", unlisted: "По ссылке", private: "Только я" }, c.privacy)}</select></label>
+        <label class="f">Ставка за 1000 просмотров ($)<input data-k="rate_per_1k" type="number" step="0.1" min="0" value="${c.rate_per_1k}"></label>
+        <label class="f span">Строка для каждой публикации (авторство, тег кампании)<input data-k="post_footer" value="${esc(c.post_footer)}" placeholder="Фрагмент эфира @стример"></label></div></div>
+    <div class="card danger-card"><h2>Удалить автора</h2><p class="help">Удаляет автора «${esc(c.name)}», его настройки, видео и клипы. Восстановить их нельзя.</p>
+      <button class="btn danger" data-act="delcreator">${ic("trash")}Удалить автора</button></div>
+    <div class="savebar" id="savebar"><span>${ic("warn")}Есть несохранённые изменения</span><button class="btn ghost" data-act="cdiscard">Отменить изменения</button><button class="btn primary" data-act="csave">${ic("check")}Сохранить изменения</button></div>`;
 }
 const creatorForm = () => {
   const d = {};
@@ -3939,7 +3939,7 @@ document.addEventListener("click", async (e) => {
       const k = d.p, v = (_g = $("#chan_" + k)) == null ? void 0 : _g.value.trim();
       if (!v) {
         (_h = $("#chan_" + k)) == null ? void 0 : _h.focus();
-        return toast(`Paste their ${PLAT[k].name} channel link.`, "bad");
+        return toast(`Paste their Ссылка на канал ${PLAT[k].name}.`, "bad");
       }
       const full = /^https?:\/\//.test(v) ? v : "https://" + v;
       return saveChannels({ ...creator().channels, [k]: full });
