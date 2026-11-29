@@ -3112,53 +3112,181 @@ function openClip(jid, cid) {
   drawClipDlg(true);
   $("#clipdlg").showModal();
 }
-async function generateClipCover(button) {
+function coverFrame(video) {
+  const frame = document.createElement("canvas");
+  frame.width = video.videoWidth;
+  frame.height = video.videoHeight;
+  frame.getContext("2d").drawImage(video, 0, 0);
+  return frame;
+}
+function seekCoverFrame(video, time) {
+  return new Promise((resolve, reject) => {
+    const release = () => {
+      clearTimeout(timer);
+      video.removeEventListener("seeked", done);
+      video.removeEventListener("error", fail);
+    };
+    const done = () => { release(); resolve(coverFrame(video)); };
+    const fail = () => { release(); reject(new Error("Кадр недоступен")); };
+    const timer = setTimeout(fail, 2500);
+    video.addEventListener("seeked", done);
+    video.addEventListener("error", fail);
+    try { video.currentTime = time; } catch { fail(); }
+  });
+}
+function drawComicCover(canvas, front, first, last, title, badge) {
+  canvas.width = 1080;
+  canvas.height = 1920;
+  const g = canvas.getContext("2d");
+  const w = 1080;
+  const h = 1920;
+  const band = (image, top, height, color, focus) => {
+    const sw = image.naturalWidth || image.width;
+    const sh = image.naturalHeight || image.height;
+    const scale = Math.max(w / sw, height / sh);
+    g.save();
+    g.beginPath();
+    g.rect(0, top, w, height);
+    g.clip();
+    g.drawImage(image, (w - sw * scale) / 2, top + (height - sh * scale) * focus, sw * scale, sh * scale);
+    g.globalCompositeOperation = "soft-light";
+    g.fillStyle = color;
+    g.fillRect(0, top, w, height);
+    g.restore();
+  };
+  band(front, 0, h, "#ff6196", .5);
+  band(first, 0, 420, "#ff9b43", .35);
+  band(last, 1420, 500, "#b047ec", .65);
+  g.fillStyle = "#161019";
+  g.fillRect(0, 410, w, 10);
+  g.fillRect(0, 1420, w, 11);
+  const tint = g.createLinearGradient(0, 420, 0, 1420);
+  tint.addColorStop(0, "rgba(28,8,31,.05)");
+  tint.addColorStop(.55, "rgba(25,8,27,.55)");
+  tint.addColorStop(1, "rgba(25,8,27,.16)");
+  g.fillStyle = tint;
+  g.fillRect(0, 420, w, 1000);
+  if (badge) {
+    g.save();
+    g.translate(780, 110);
+    g.rotate(-.08);
+    g.font = "italic 900 48px Arial Black, Arial, sans-serif";
+    const bw = Math.min(430, g.measureText(badge).width + 58);
+    g.fillStyle = "#fff6ec";
+    g.fillRect(-bw / 2, -37, bw, 74);
+    g.textAlign = "center";
+    g.fillStyle = "#ba1823";
+    g.fillText(badge, 0, 17, bw - 36);
+    g.restore();
+  }
+  const arrow = (x, y, direction) => {
+    g.save();
+    g.translate(x, y);
+    g.scale(direction, 1);
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    const shape = () => {
+      g.beginPath();
+      g.moveTo(0, 0); g.quadraticCurveTo(-7, 100, -107, 153);
+      g.moveTo(-107, 153); g.lineTo(-69, 87);
+      g.moveTo(-107, 153); g.lineTo(-34, 151);
+    };
+    shape(); g.strokeStyle = "#20101c"; g.lineWidth = 24; g.stroke();
+    shape(); g.strokeStyle = "#fff"; g.lineWidth = 12; g.stroke();
+    g.restore();
+  };
+  arrow(820, 163, 1);
+  arrow(670, 1455, -1);
+  const words = title.split(/\s+/);
+  const lines = [];
+  let row = "";
+  g.font = "italic 900 90px Arial Black, Arial, sans-serif";
+  for (const word of words) {
+    const next = row ? row + " " + word : word;
+    if (row && g.measureText(next).width > 895) { lines.push(row); row = word; }
+    else row = next;
+  }
+  if (row) lines.push(row);
+  const rows = lines.slice(0, 4);
+  if (lines.length > 4) rows[3] += "…";
+  if (!rows.length) rows.push("ХАЙЛАЙТ");
+  const top = 950 - (rows.length - 1) * 57;
+  g.save();
+  g.translate(540, 990);
+  g.rotate(-.06);
+  g.beginPath();
+  g.moveTo(-530, -(rows.length * 61 + 35));
+  g.lineTo(522, -(rows.length * 61 + 14));
+  g.lineTo(480, rows.length * 61 + 31);
+  g.lineTo(-516, rows.length * 61 + 12);
+  g.closePath();
+  g.fillStyle = "#141017";
+  g.fill();
+  g.restore();
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.lineJoin = "round";
+  rows.forEach((text, i) => {
+    const end = i === rows.length - 1;
+    g.font = "italic 900 " + (end ? 115 : 96) + "px Arial Black, Arial, sans-serif";
+    g.strokeStyle = "#0b090c";
+    g.lineWidth = 22;
+    g.strokeText(text, 540, top + i * 114, 950);
+    const gradient = g.createLinearGradient(180, 0, 890, 0);
+    gradient.addColorStop(0, end ? "#fff1f7" : "#fff");
+    gradient.addColorStop(1, end ? "#ff45da" : i === 1 ? "#ffdd39" : "#fff");
+    g.fillStyle = gradient;
+    g.fillText(text, 540, top + i * 114, 950);
+  });
+}
+async function generateClipCover() {
   const j = jobOf(D.jid);
   const c = j && j.clips.find(item => item.id === D.cid);
   if (!c || c.status !== "done" || c.media_removed) throw new Error("Сначала создайте клип.");
   const video = $("#stage video");
-  let source = video && video.readyState >= 2 && video.videoWidth ? video : null;
-  if (!source) {
+  let front = video && video.readyState >= 2 && video.videoWidth ? coverFrame(video) : null;
+  if (!front) {
     if (!c.cover) throw new Error("Дождитесь загрузки кадра видео.");
-    source = await new Promise((resolve, reject) => {
+    front = await new Promise((resolve, reject) => {
       const image = new Image();
       image.onload = () => resolve(image);
       image.onerror = () => reject(new Error("Кадр не загрузился. Воспроизведите видео и попробуйте снова."));
       image.src = `/media/${encodeURIComponent(j.id)}/${encodeURIComponent(c.cover)}?v=${c.version}`;
     });
   }
-  const titleInput = $('#clipdlg [data-f="title"]');
-  const title = String((titleInput && titleInput.value) || c.title || j.title || "").trim().slice(0, 92);
-  const canvas = document.createElement("canvas");
-  canvas.width = 1080;
-  canvas.height = 1920;
-  const g = canvas.getContext("2d");
-  const sw = source.videoWidth || source.naturalWidth;
-  const sh = source.videoHeight || source.naturalHeight;
-  const scale = Math.max(1080 / sw, 1920 / sh);
-  g.drawImage(source, (1080 - sw * scale) / 2, (1920 - sh * scale) / 2, sw * scale, sh * scale);
-  if (title) {
-    const shadow = g.createLinearGradient(0, 1010, 0, 1920);
-    shadow.addColorStop(0, "rgba(20,14,11,0)");
-    shadow.addColorStop(1, "rgba(20,14,11,0.95)");
-    g.fillStyle = shadow;
-    g.fillRect(0, 1010, 1080, 910);
-    g.font = "bold 76px Segoe UI, sans-serif";
-    const lines = [];
-    let line = "";
-    for (const word of title.split(/\s+/)) {
-      const next = line ? line + " " + word : word;
-      if (line && g.measureText(next).width > 900) { lines.push(line); line = word; }
-      else line = next;
+  let first = front, last = front;
+  if (video && video.readyState >= 2 && Number.isFinite(video.duration) && video.duration > .5) {
+    const copy = document.createElement("video");
+    copy.muted = true;
+    copy.preload = "auto";
+    copy.src = video.currentSrc || video.src;
+    try {
+      if (copy.readyState < 1) {
+        await new Promise((resolve, reject) => {
+          const cleanup = () => {
+            clearTimeout(timer);
+            copy.removeEventListener("loadedmetadata", ready);
+            copy.removeEventListener("error", fail);
+          };
+          const ready = () => { cleanup(); resolve(); };
+          const fail = () => { cleanup(); reject(new Error("Кадры клипа недоступны")); };
+          const timer = setTimeout(fail, 2500);
+          copy.addEventListener("loadedmetadata", ready);
+          copy.addEventListener("error", fail);
+        });
+      }
+      first = await seekCoverFrame(copy, video.duration * .16);
+      last = await seekCoverFrame(copy, video.duration * .78);
+    } catch {} finally {
+      copy.removeAttribute("src");
+      copy.load();
     }
-    if (line) lines.push(line);
-    const visible = lines.slice(0, 3);
-    if (lines.length > 3) visible[2] += "…";
-    g.fillStyle = "#ff8b33";
-    g.fillRect(90, 1570 - (visible.length - 1) * 88, 107, 10);
-    g.fillStyle = "#fff";
-    visible.forEach((text, i) => g.fillText(text, 90, 1690 - (visible.length - i - 1) * 88, 900));
   }
+  const headline = $("#cover_headline"), tag = $("#cover_badge");
+  const title = String((headline && headline.value.trim()) || c.title || j.title || "").trim().slice(0, 92).toUpperCase();
+  const badge = String((tag && tag.value) || "").trim().slice(0, 22).toUpperCase();
+  const canvas = document.createElement("canvas");
+  drawComicCover(canvas, front, first, last, title, badge);
   const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("Не удалось создать PNG.");
   const url = URL.createObjectURL(blob);
@@ -3198,7 +3326,11 @@ function drawClipDlg(full) {
         <label class="f">Заголовок<input data-f="title" value="${esc(c.title)}"></label>
         <label class="f">Описание<textarea data-f="description" rows="2">${esc(c.description)}</textarea></label>
         <button class="btn" data-act="remake">${ic("scissors")}Save and re-make clip</button>
-        ${c.status === "done" && !c.media_removed ? `<button class="btn" type="button" data-act="generatecover">Скачать обложку</button><p class="sub">Обложка PNG из текущего кадра и заголовка. Для выбора кадра поставьте видео на паузу в нужном месте.</p>` : ""}
+        ${c.status === "done" && !c.media_removed ? `<h3>Обложка · комикс</h3>
+          <label class="f">Текст обложки<input id="cover_headline" maxlength="92" placeholder="${esc(c.title || j.title || "")}"></label>
+          <label class="f">Метка<input id="cover_badge" maxlength="22" placeholder="Например: ГОНКИ"></label>
+          <p class="sub">Поставьте видео на паузу, чтобы выбрать главный кадр. Для коллажа используются начало и конец клипа.</p>
+          <button class="btn" type="button" data-act="generatecover">Скачать обложку</button>` : ""}
         <h3>Опубликовать</h3>
         <div id="dposts" class="row" style="gap:4px"></div>
         ${c.status === "done" && !c.media_removed ? studioHandoff(j, c, m) : ""}
@@ -3904,7 +4036,7 @@ document.addEventListener("click", async (e) => {
     }
     if (a === "generatecover") {
       b.disabled = true;
-      try { return await generateClipCover(b); } finally { b.disabled = false; }
+      try { return await generateClipCover(); } finally { b.disabled = false; }
     }
     if (a === "writetext") {
       b.disabled = true;
