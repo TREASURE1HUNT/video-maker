@@ -956,7 +956,7 @@ def _run_job(job):
         s0 = int((a - lo) / 16000)
         found, ai = brain.find_clips(bw, db[s0: s0 + int((b - a) / 16000) + 1], (b - a) / 16000, job["title"],
                                      job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append, game=game,
-                                     on_wait=lambda seconds: _set(job, stage=f"ИИ занят. Повтор через {max(1, seconds)} сек."),
+                                     on_wait=lambda seconds: _set(job, stage=f"Ждём ответа сервиса ИИ. Повтор через {max(1, seconds)} сек."),
                                      active=lambda: _jobs.get(job["id"]) is job)
         tokens += ai.get("tokens", 0)
         model = ai.get("model") or model

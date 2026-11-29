@@ -1,6 +1,10 @@
 """Getting video in: link download, probing, audio extraction, loudness."""
 import contextlib
 import json
+import os
+import shutil
+import tempfile
+from functools import wraps
 import re
 import subprocess
 import time
@@ -251,6 +255,23 @@ def save_thumb(job_dir: Path, url: str = "", video: Path = None) -> bool:
     return False
 
 
+def _staged_download(download_fn):
+    """On Windows, isolate FFmpeg and yt-dlp work from paths with spaces or non-ASCII."""
+    @wraps(download_fn)
+    def wrapped(url, folder, *args, **kwargs):
+        path = str(folder.resolve())
+        if os.name != "nt" or (path.isascii() and not any(c.isspace() for c in path) and "%" not in path):
+            return download_fn(url, folder, *args, **kwargs)
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="vm-download-") as scratch:
+            result = download_fn(url, Path(scratch), *args, **kwargs)
+            dest = folder / result.name
+            shutil.move(str(result), str(dest))
+            return dest
+    return wrapped
+
+
+@_staged_download
 def download_audio(url: str, job_dir: Path, on_progress=None) -> Path:
     """Audio only: a few seconds even for long videos, and all the AI needs to pick clips."""
     def hook(d):
@@ -264,6 +285,7 @@ def download_audio(url: str, job_dir: Path, on_progress=None) -> Path:
     return _biggest(job_dir, "audio_src")
 
 
+@_staged_download
 def download(url: str, job_dir: Path, height=720) -> Path:
     """The whole video. Used for shorter videos, where this is quicker than fetching pieces."""
     with _youtube_guard(url), _ydl({"format": _video_format(height), "merge_output_format": "mp4",
@@ -272,6 +294,7 @@ def download(url: str, job_dir: Path, height=720) -> Path:
     return _biggest(job_dir, "source")
 
 
+@_staged_download
 def download_section(url: str, out_dir: Path, stem: str, start: float, end: float, height=720, exact=False) -> Path:
     """Just one stretch of the video. The cut lands on a keyframe, so find_offset() pins the true start; with
     exact=True the cut is made at exactly `start` instead (slower), for when there is nothing to match against."""

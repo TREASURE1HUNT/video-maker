@@ -5,6 +5,7 @@ import math
 import re
 import time
 
+import httpx
 import numpy as np
 
 from . import ai, config, games, usage, roman
@@ -217,11 +218,12 @@ def _check_clip_cancelled(active):
 
 
 def _ask_clip_ai(prompt, on_wait=None, active=None):
-    """Keep retrying recoverable 429s for video jobs, without holding up live checks."""
+    """Wait out 429s and retry temporary transport and server errors for video jobs."""
     if not config.ai_ready():
         return ask_ai(prompt, purpose="Video: finding clips")
     pending = {model: 0.0 for model in ai.models()}
     failures = {}
+    transient_failures = {}
     while pending:
         _check_clip_cancelled(active)
         now = time.monotonic()
@@ -245,6 +247,15 @@ def _ask_clip_ai(prompt, on_wait=None, active=None):
                 if str(e).startswith("HTTP 429") and not getattr(e, "daily", False):
                     backoff = min(180, 15 * 2 ** min(failures[model] - 1, 4))
                     pending[model] = time.monotonic() + max(backoff, getattr(e, "wait", None) or 0)
+                elif isinstance(e, httpx.TransportError) or (
+                    isinstance(e, ai.AIError) and re.match(r"HTTP (500|502|503|504)\b", str(e))
+                ):
+                    count = transient_failures.get(model, 0) + 1
+                    transient_failures[model] = count
+                    if count <= 3:
+                        pending[model] = time.monotonic() + max(15 * count, getattr(e, "wait", None) or 0)
+                    else:
+                        pending.pop(model)
                 else:
                     pending.pop(model)
                 continue
