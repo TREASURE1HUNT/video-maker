@@ -6,7 +6,7 @@ from pathlib import Path
 
 import json
 
-from . import accounts, alerts, config, creators, ctx, jobs, live
+from . import accounts, alerts, config, creators, ctx, jobs, live, topic_route
 
 _lock = threading.RLock()
 _FILE = config.DATA_DIR / "posts.json"
@@ -119,9 +119,14 @@ def on_clip_ready(job, clip):
     """Called once when a clip first finishes rendering."""
     opts = job.get("options", {})
     topic = opts.get("topic")
-    if topic:
+    if not topic and opts.get("topic_auto"):
+        if job.get("kind") == "live" and "topic_detected" not in job:
+            detected = topic_route.detect(job.get("title"), clip.get("title") or clip.get("description"))
+            jobs._set(job, topic_detected=detected)
+        topic = job.get("topic_detected")
+    if topic or opts.get("topic_auto"):
         # Never leak clips into unrelated author routes, even when no account matches.
-        if opts.get("topic_autopost") and clip.get("score", 0) > 0:
+        if topic and opts.get("topic_autopost") and clip.get("score", 0) > 0:
             ids = topic_targets(topic, accounts.list_accounts())
             if ids:
                 enqueue(job, clip, ids)

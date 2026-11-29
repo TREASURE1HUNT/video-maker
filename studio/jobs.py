@@ -12,7 +12,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from . import accounts, brain, config, creators, ctx, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, transcribe, usage
+from . import accounts, brain, config, creators, ctx, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, topic_route, transcribe, usage
 
 class _FairQueue:
     """Whose video is next. Each person has their own line and the lines take turns, so someone who adds ten
@@ -128,7 +128,7 @@ def clean_options(options) -> dict:
         if k == "topic":
             out[k] = accounts.topic_name(v)
             continue
-        if k == "topic_autopost":
+        if k in ("topic_auto", "topic_autopost"):
             if type(v) is not bool:
                 raise ValueError("Неверная настройка публикации по теме.")
             out[k] = v
@@ -974,6 +974,10 @@ def _run_job(job):
                 else:
                     keep.append(c)
             found = keep
+        if found and o.get("topic_auto") and not o.get("topic") and "topic_detected" not in job:
+            sample = " ".join(str(w.get("w") or "") for w in bw[:450])
+            detected = topic_route.detect(job["title"], sample)
+            _set(job, topic_detected=detected)
         for c in found:
             c.update(id=f"clip{len(job['clips']) + 1:02d}", start=round(c["start"] + shift, 2),
                      end=round(c["end"] + shift, 2), style=o["style"], layout=o["layout"],

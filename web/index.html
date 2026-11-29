@@ -1997,18 +1997,20 @@ function itemRoute(A, id) {
   var _a;
   const item = [...A.links, ...A.files].find((x) => x.id === id);
   if (!item || A.busy) return "";
-  const topics = [.../* @__PURE__ */ new Set([...TOPIC_SEEDS, ...S.accounts.flatMap((a) => a.topics || []), ...item.topic ? [item.topic] : []])];
+  const automatic = item.topic === undefined || item.topic === "__auto__";
+  const autoDestinations = S.accounts.some(a => ["youtube", "instagram"].includes(a.platform) && (a.topics || []).length);
+  const topics = [.../* @__PURE__ */ new Set([...TOPIC_SEEDS, ...S.accounts.flatMap((a) => a.topics || []), ...item.topic && !automatic ? [item.topic] : []])];
   const matches = S.accounts.filter((a) => (a.topics || []).includes(item.topic));
   const destinations = matches.filter((a) => a.platform === "youtube" || a.platform === "instagram");
   const manual = matches.some((a) => a.platform === "tiktok");
-  const summary = !item.topic ? "Выберите тему, чтобы назначить маршрут." : (destinations.length ? destinations.map((a) => a.label + " — " + a.name).join(", ") : "Нет аккаунтов для автопубликации") + (manual ? ". TikTok требует ручного подтверждения." : "");
+  const summary = automatic ? "ИИ выбирает из тем подключённых аккаунтов. Если тема неясна, публикации не будет." : !item.topic ? "Тема не задана." : (destinations.length ? destinations.map((a) => a.label + " — " + a.name).join(", ") : "Нет аккаунтов для автопубликации") + (manual ? ". TikTok требует ручного подтверждения." : "");
   return `<div class="topic-route" data-route="${esc(id)}">
-    <label class="f">Тема видео<select data-route-topic><option value="">Без темы</option>
+    <label class="f">Тема видео<select data-route-topic><option value="__auto__" ${automatic ? "selected" : ""}>Автоматически (ИИ)</option><option value="" ${item.topic === "" ? "selected" : ""}>Без темы</option>
       ${topics.map((t) => `<option value="${esc(t)}" ${item.topic === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
     <label class="ad-picker"><span>Вставка для этого видео</span><small>${esc(((_a = item.adFile) == null ? void 0 : _a.name) || "Не выбрана — используется общая вставка, если включена")}</small>
       <input type="file" data-route-ad accept=".mp4,.mov,.mkv,.webm"></label>
     ${item.adFile ? '<button type="button" class="btn sm" data-route-clear>Без своей вставки</button>' : ""}
-    <label class="ck"><input type="checkbox" data-route-auto ${item.auto ? "checked" : ""} ${!item.topic || !destinations.length ? "disabled" : ""}> Автопубликация по теме</label>
+    <label class="ck"><input type="checkbox" data-route-auto ${item.auto ? "checked" : ""} ${(automatic ? !autoDestinations : !item.topic || !destinations.length) ? "disabled" : ""}> Автопубликация по теме</label>
     <small class="sub route-summary">${esc(summary)}</small></div>`;
 }
 document.addEventListener("change", (e) => {
@@ -2053,7 +2055,10 @@ document.addEventListener("paste", (e) => {
 async function itemOptions(item, opts2) {
   var _a;
   const o = { ...opts2 };
-  if (item.topic) {
+  if (item.topic === undefined || item.topic === "__auto__") {
+    o.topic_auto = true;
+    o.topic_autopost = !!item.auto;
+  } else if (item.topic) {
     o.topic = item.topic;
     o.topic_autopost = !!item.auto;
   }
@@ -2533,7 +2538,7 @@ function liveHtml(j) {
   const L = j.live || { elapsed: 0, lines: [], level: [], chat: null, checks: 0, buffer_sec: 0, pending_clips: 0 };
   return `<div class="livecard">
     <div class="lc-head"><div class="lc-title"><span class="pill live"><span class="dot"></span>Эфир</span>
-        <h3>${esc(j.title || j.source.name)}</h3><p class="sub">${esc(j.uploader)}${j.uploader ? " · " : ""}${esc(j.stage)}</p></div>
+        <h3>${esc(j.title || j.source.name)}</h3><p class="sub">${esc(j.uploader)}${j.uploader ? " · " : ""}${esc(j.stage)}${j.topic_detected ? ` · Тема (ИИ): ${esc(j.topic_detected)}` : ""}</p></div>
       <div class="lc-acts"><button class="btn primary" data-act="clipnow" data-j="${j.id}" data-s="30">${ic("scissors")}Последние 30 секунд</button>
         <button class="btn" data-act="clipnow" data-j="${j.id}" data-s="60">Последняя минута</button>
         <button class="btn danger" data-act="stoplive" data-j="${j.id}">${ic("stop")}Stop</button></div></div>
@@ -2563,7 +2568,7 @@ function jobHtml(j) {
     j.kind === "live" ? "recording, " + j.stage.toLowerCase() : ""
   ].filter(Boolean).map(esc).join(" · ");
   const pic = j.thumb ? `<img src="/media/${esc(j.id)}/thumb.jpg" alt="" loading="lazy">` : ic(((_b = j.source) == null ? void 0 : _b.type) === "file" ? "film" : "link");
-  return `<div class="job-head"><div class="jt"><span class="jthumb">${pic}${j.duration ? `<span class="du">${fmt(j.duration)}</span>` : ""}</span><div style="min-width:0"><h3>${esc(j.title || j.source.name)}</h3><p class="sub">${meta}</p></div></div>
+  return `<div class="job-head"><div class="jt"><span class="jthumb">${pic}${j.duration ? `<span class="du">${fmt(j.duration)}</span>` : ""}</span><div style="min-width:0"><h3>${esc(j.title || j.source.name)}</h3><p class="sub">${meta}${j.topic_detected ? ` · Тема (ИИ): ${esc(j.topic_detected)}` : ""}</p></div></div>
       <div class="row" style="flex-wrap:nowrap;gap:4px">${busy ? "" : `
         ${j.clips.some((c) => c.status === "done") ? `<button class="btn sm icon ghost" data-act="dlall" data-j="${j.id}" title="Download all clips of this video" aria-label="Download all clips of this video">${ic("down")}</button>` : ""}
         <button class="btn sm icon ghost" data-act="deljob" data-j="${j.id}" title="Удалить" aria-label="Delete this video and its clips">${ic("trash")}</button>

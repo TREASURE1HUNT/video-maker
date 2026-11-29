@@ -902,7 +902,7 @@ def _plain(word: str) -> str:
     return re.sub(r"[^\w']|_", "", transcribe.ARABIC_MARKS.sub("", word.lower()))
 
 
-def start_session(creator: dict, url=None) -> dict:
+def start_session(creator: dict, url=None, options=None) -> dict:
     url = normalize(url or creator.get("channel") or "")
     if not re.match(r"^https?://[^/]+\.[^/]+/", url + "/"):
         raise ValueError("Add this creator's channel link first.")
@@ -925,7 +925,7 @@ def start_session(creator: dict, url=None) -> dict:
     if lang != fetch_model.DEFAULT and not transcribe.REMOTE and not fetch_model.ready(lang):
         raise ValueError(f"This creator speaks {fetch_model.label(lang)}, and its speech model isn't on this computer "
                          "yet. Add it in Settings → Speech models (an admin can do this), then start recording again.")
-    job = jobs.create({"type": "live", "url": url, "name": f"{creator['name']} live"}, {}, enqueue=False,
+    job = jobs.create({"type": "live", "url": url, "name": f"{creator['name']} live"}, options or {}, enqueue=False,
                       creator=creator["id"], kind="live")
     job.update(status="live", stage="Connecting to the stream", lang=lang)
     jobs.save(job)
