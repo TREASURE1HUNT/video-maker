@@ -18,7 +18,20 @@ try {
     $repo = [IO.File]::ReadAllText($settings).Trim()
     if ($repo -notmatch '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$') { throw 'Set OWNER/REPOSITORY in update-repo.txt.' }
     $remote = "https://github.com/$repo.git"
-    if (!(Test-Path -LiteralPath (Join-Path $checkout '.git'))) { throw 'Run Start-video-maker.cmd once before using the updater.' }
+    if (!(Test-Path -LiteralPath (Join-Path $checkout '.git'))) {
+        if ($env:VM_UPDATE_MODE -eq '--check') { throw 'This copy has not been initialized. Run the updater without --check to set it up.' }
+        if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) {
+            throw 'Another server is running on port 8765. Stop that server first, then run this updater from the extracted folder.'
+        }
+        Write-Host 'Preparing updates for this ZIP installation...'
+        & $launcher --check
+        if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $checkout '.git'))) {
+            throw 'Initial setup could not create .vm. Check the launcher output and your connection to GitHub.'
+        }
+        Write-Host 'Setup complete. Opening the app.'
+        & $launcher
+        exit $LASTEXITCODE
+    }
     $env:GIT_TERMINAL_PROMPT = '0'
     $git = Get-Command git.exe -ErrorAction SilentlyContinue
     if (!$git) {
