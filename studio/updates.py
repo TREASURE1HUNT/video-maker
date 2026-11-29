@@ -17,7 +17,14 @@ import httpx
 
 from . import config
 
-REPO = (config.env("PEAKCUT_UPDATE_REPO") or "haziqahmedqasmi/peakcut").strip().strip("/")
+def _configured_repo():
+    try:
+        return (config.INSTALL_ROOT / "update-repo.txt").read_text(encoding="utf-8-sig").strip()
+    except OSError:
+        return ""
+
+
+REPO = (config.env("PEAKCUT_UPDATE_REPO") or _configured_repo() or "haziqahmedqasmi/peakcut").strip().strip("/")
 BRANCH = (config.env("PEAKCUT_UPDATE_BRANCH") or "main").strip()
 ON = config.env("PEAKCUT_UPDATE_CHECK", "1") != "0" and bool(re.fullmatch(r"[\w.\-]+/[\w.\-]+", REPO))
 EVERY = 60

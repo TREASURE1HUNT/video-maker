@@ -1573,26 +1573,31 @@ async function openFeedback(kind = "bug", context = "") {
   }
   window.open(url, "_blank", "noopener");
 }
+let announcedUpdate = "";
+function announceUpdate() {
+  const up = S.status.update;
+  if (!up || announcedUpdate === up.latest) return;
+  announcedUpdate = up.latest;
+  try {
+    if (localStorage.getItem("video_maker_update_toast") === up.latest) return;
+    localStorage.setItem("video_maker_update_toast", up.latest);
+  } catch {}
+  toast("Доступно обновление video maker: " + up.latest, "ok");
+}
 function updateHow() {
-  var _a;
-  const up = (_a = S.status) == null ? void 0 : _a.update, d = $("#formdlg");
+  const up = S.status.update, d = $("#formdlg");
   if (!up || d.open) return;
-  const ai = "Update this video maker folder to the latest version from GitHub (git pull), keep my .env and data folder as they are, install any new requirements, and restart video maker. Read AGENTS.md first: if this folder's path is long or inside a temporary or assistant workspace, ask me before moving it to a short folder like C:\\peakcut, and never delete anything without asking.";
-  const cmd = (label, text) => `<h3>${label}</h3><div class="cmd"><code>${esc(text)}</code><button class="btn sm" type="button" data-act="copytext" data-t="${esc(text)}">${ic("copy")}Копировать</button></div>`;
-  d.innerHTML = `<form method="dialog" class="dlg upd"><h2>${up.restart ? "The new version is ready" : "A new version of video maker is out"}</h2>
-    <p class="help">${up.restart ? "The new files are already in the video maker folder. <b>Close video maker and start it again</b> to use them." : `You're on <b>${esc(up.current)}</b>. ${up.behind ? `${up.behind} update${up.behind === 1 ? " has" : "s have"} been added since.` : "Newer changes have been added since."}`} Your settings, keys and clips stay as they are.</p>
-    ${up.notes.length ? `<ul>${up.notes.map((n) => `<li>${esc(n.title)} <small>${esc(n.date)}</small></li>`).join("")}</ul>` : ""}
-    ${up.restart ? "" : cmd("Ask your AI coding assistant (Claude, Cursor, Copilot...)", ai) + cmd("Or run it yourself, in the video maker folder", "git pull && pip install -r requirements.txt")}
-    <p class="sub">${up.restart ? "" : "Then stop video maker and start it again. With Docker, run <code>git pull && docker compose up -d --build</code> instead. "}<a class="lnk" href="${esc(up.url)}" target="_blank" rel="noopener">Посмотреть все изменения на GitHub</a></p>
-    <div class="dlg-foot"><button class="btn" value="later">Напомнить при следующем обновлении</button><button class="btn primary" value="ok" autofocus>Понятно</button></div></form>`;
+  d.innerHTML = `<form method="dialog" class="dlg upd">
+    <h2>Доступно обновление video maker</h2>
+    <p class="help">Текущая версия: <b>${esc(up.current)}</b>. Новая версия: <b>${esc(up.latest)}</b>.</p>
+    <p class="help">Завершите обработку клипов, откройте <code>Update-video-maker.cmd</code> в установленной папке и подтвердите перезапуск. Папка с клипами, подключённые аккаунты и настройки ИИ остаются на месте.</p>
+    ${up.notes.length ? `<ul>${up.notes.map(n => `<li>${esc(n.title)}</li>`).join("")}</ul>` : ""}
+    <p><a class="lnk" href="${esc(up.url)}" target="_blank" rel="noopener">Изменения на GitHub</a></p>
+    <div class="dlg-foot"><button class="btn" value="later">Скрыть до следующей версии</button><button class="btn primary" value="ok">Понятно</button></div></form>`;
   d.onclose = () => {
-    if (d.returnValue === "later") {
-      try {
-        localStorage.setItem("peakcut_update_seen", up.latest);
-      } catch {
-      }
-      drawShell();
-    }
+    if (d.returnValue !== "later") return;
+    try { localStorage.setItem("peakcut_update_seen", up.latest); } catch {}
+    drawShell();
   };
   d.returnValue = "ok";
   d.showModal();
@@ -1673,12 +1678,12 @@ function drawShell() {
     upSeen = localStorage.getItem("peakcut_update_seen") || "";
   } catch {
   }
-  const upBar = up && up.latest !== upSeen ? `<div class="vb" role="status">${ic("up")}<span>${up.restart ? "<b>The new version is downloaded.</b> Close video maker and start it again to use it." : `A new version of video maker is out${up.behind ? `: <b>${up.behind} update${up.behind === 1 ? "" : "s"}</b> since yours` : ""}.`}</span>
-    <button class="btn sm primary" data-act="updhow">${up.restart ? "What's new" : "How to update"}</button><button class="btn sm ghost" data-act="updlater" aria-label="Hide until the next version">Позже</button></div>` : "";
+  const upBar = up && up.latest !== upSeen ? `<div class="vb" role="status">${ic("up")}<span><b>Доступно обновление video maker</b> · ${esc(up.latest)}</span>
+    <button class="btn sm primary" data-act="updhow">Как обновить</button><button class="btn sm ghost" data-act="updlater" aria-label="Скрыть до следующей версии">Позже</button></div>` : "";
   const toolBar = S.status.no_ffmpeg ? `<div class="vb" role="alert">${ic("warn")}<span><b>video maker can't make clips yet: ffmpeg isn't installed on this computer.</b> Open a terminal, run <code>winget install Gyan.FFmpeg</code> (Mac: <code>brew install ffmpeg</code>, Linux: <code>sudo apt install ffmpeg</code>), then close video maker and start it again.</span></div>` : "";
   const aiBar = !toolBar && ((_b = S.status.ai) == null ? void 0 : _b.problem) && (me == null ? void 0 : me.is_admin) && S.view !== "settings" ? `<div class="vb" role="status">${ic("warn")}<span><b>The AI isn't answering.</b> ${esc(S.status.ai.problem)} Until then, clips are picked by loudness.</span><button class="btn sm primary" data-act="go" data-v="settings" data-tab="ai">Открыть настройки ИИ</button></div>` : "";
   const diskBar = !toolBar && S.status.disk_full && S.view !== "settings" ? `<div class="vb" role="alert">${ic("warn")}<span><b>The drive video maker saves to is almost full, so it can't take new videos.</b> Free up space on it, or move video maker's folder to a bigger drive.</span>${(me == null ? void 0 : me.is_admin) ? `<button class="btn sm primary" data-act="go" data-v="settings" data-tab="storage">Открыть хранилище</button>` : ""}</div>` : "";
-  put($("#vbanner"), toolBar ? toolBar : diskBar ? diskBar : aiBar ? aiBar : upBar ? upBar : me && me.verified === false ? `<div class="vb" role="status">${ic("warn")}<span>Confirm your email to start clipping. We sent a link to <b>${esc(me.email)}</b>.</span><button class="btn sm" data-act="resendverify">Отправить новую ссылку</button></div>` : kk && kk.ready === false && S.view !== "usage" ? `<div class="vb" role="status">${ic("bolt")}<span>${(me == null ? void 0 : me.is_admin) ? "Добавьте ключ ИИ, чтобы он выбирал моменты для клипов и писал заголовки. Пока ключа нет, моменты выбираются по громкости." : "ИИ пока не настроен на сервере, поэтому моменты для клипов выбираются по громкости."}</span>${(me == null ? void 0 : me.is_admin) && S.view !== "settings" ? `<button class="btn sm primary" data-act="go" data-v="settings" data-tab="ai">${ic("plus")}Добавить ключ ИИ</button>` : ""}</div>` : "");
+  put($("#vbanner"), upBar + (toolBar ? toolBar : diskBar ? diskBar : aiBar ? aiBar : me && me.verified === false ? `<div class="vb" role="status">${ic("warn")}<span>Confirm your email to start clipping. We sent a link to <b>${esc(me.email)}</b>.</span><button class="btn sm" data-act="resendverify">Отправить новую ссылку</button></div>` : kk && kk.ready === false && S.view !== "usage" ? `<div class="vb" role="status">${ic("bolt")}<span>${(me == null ? void 0 : me.is_admin) ? "Добавьте ключ ИИ, чтобы он выбирал моменты для клипов и писал заголовки. Пока ключа нет, моменты выбираются по громкости." : "ИИ пока не настроен на сервере, поэтому моменты для клипов выбираются по громкости."}</span>${(me == null ? void 0 : me.is_admin) && S.view !== "settings" ? `<button class="btn sm primary" data-act="go" data-v="settings" data-tab="ai">${ic("plus")}Добавить ключ ИИ</button>` : ""}</div>` : ""));
   put($("#tpic"), pic);
   $("#tpic").classList.toggle("live", !!(c && (c.live_job || liveOn(c).length)));
   put($("#utabs"), tabs);
@@ -1779,11 +1784,12 @@ function drawAdd(variant) {
       <fieldset class="ob wide insert-options"><legend class="ot">Вставки</legend>
         <label class="ck"><input type="checkbox" id="o_inserts"> Добавить вставки</label>
         <div class="insert-fields">
-          <label class="ad-picker"><span>Общая вставка для пачки</span><small>MP4, MOV, MKV или WEBM. До 50 МБ</small><input id="o_adfile" type="file" accept=".mp4,.mov,.mkv,.webm"></label>
+          <label class="ad-picker"><span>Вставка внутри клипа</span><small>MP4, MOV, MKV или WEBM. До 50 МБ</small><input id="o_adfile" type="file" accept=".mp4,.mov,.mkv,.webm"></label>
           <div class="ad-progress" id="o_adprogress" hidden><span role="status"></span><progress aria-label="Загрузка рекламного ролика" max="100" hidden></progress></div>
           <label class="f">Позиция вставки (% от длительности клипа)<input id="o_adposition" type="number" min="10" max="90" step="1" value="50"></label>
+          <label class="ad-picker"><span>Постролл — видео в конце клипа</span><small>Необязательно. До 30 секунд и 50 МБ.</small><input id="o_postroll" type="file" accept=".mp4,.mov,.mkv,.webm"></label>
         </div>
-        <p class="sub">Реклама проигрывается по центру поверх стоп-кадра. После неё основной клип продолжается с того же места. До 30 секунд и 50 МБ.</p>
+        <p class="sub">Вставка внутри клипа идёт поверх стоп-кадра. Постролл проигрывается отдельным финальным фрагментом после клипа. Можно выбрать один вариант или оба.</p>
       </fieldset>
       ${langSeg((c == null ? void 0 : c.lang) || "ru")}
       <div class="ob wide"><div class="ot">Клипы</div><div class="nsteps">
@@ -2338,7 +2344,7 @@ function adProgress(message = "", percent = null, error = false, uploading = fal
 const adStillDownloading = (file) => /\.(crdownload|part|download)$/i.test((file == null ? void 0 : file.name) || "");
 const adDownloadMessage = "Скачивание файла не завершено. Выберите готовый ролик после завершения загрузки.";
 document.addEventListener("change", (e) => {
-  if (e.target.id !== "o_adfile") return;
+  if (e.target.id !== "o_adfile" && e.target.id !== "o_postroll") return;
   adProgress(
     adStillDownloading(e.target.files[0]) ? adDownloadMessage : "",
     null,
@@ -2393,27 +2399,33 @@ async function makeClips() {
   (_d = $("#langnote")) == null ? void 0 : _d.remove();
   const who = targetCreator(), opts2 = jobOptions();
   const insert = $("#o_inserts").checked;
-  const ad = $("#o_adfile").files[0], pos = $("#o_adposition").valueAsNumber;
-  if (insert && adStillDownloading(ad)) {
-    adProgress(adDownloadMessage, null, false, true);
-    return;
-  }
-  if (insert && ad && !/\.(mp4|mov|mkv|webm)$/i.test(ad.name)) {
-    toast("Файл ещё скачивается. Дождитесь завершения загрузки и выберите готовое видео MP4, MOV, MKV или WEBM.", "bad");
-    return;
-  }
-  if (insert && (!ad || ad.size > 50 * 1024 * 1024 || !Number.isInteger(pos) || pos < 10 || pos > 90)) {
-    toast("Выберите рекламный ролик до 50 МБ и позицию от 10 до 90%.", "bad");
-    return;
+  const ad = $("#o_adfile").files[0], postroll = $("#o_postroll").files[0], pos = $("#o_adposition").valueAsNumber;
+  if (insert) {
+    const files = [ad, postroll].filter(Boolean);
+    if (!files.length) return toast("Выберите вставку внутри клипа, постролл или оба файла.", "bad");
+    if (files.some(adStillDownloading)) {
+      adProgress(adDownloadMessage, null, false, true);
+      return;
+    }
+    if (files.some(f => !/\.(mp4|mov|mkv|webm)$/i.test(f.name) || f.size > 50 * 1024 * 1024)) {
+      return toast("Выберите готовый MP4, MOV, MKV или WEBM до 50 МБ.", "bad");
+    }
+    if (ad && (!Number.isInteger(pos) || pos < 10 || pos > 90)) {
+      return toast("Позиция вставки должна быть от 10 до 90%.", "bad");
+    }
   }
   A.busy = true;
   drawAtt();
   if (insert) {
     try {
-      const result = await sendAdInsert(ad);
-      adProgress("Рекламный ролик загружен.");
-      opts2.ad_id = result.id;
-      opts2.ad_position = pos;
+      if (ad) {
+        opts2.ad_id = (await sendAdInsert(ad)).id;
+        opts2.ad_position = pos;
+      }
+      if (postroll) {
+        opts2.postroll_id = postroll === ad ? opts2.ad_id : (await sendAdInsert(postroll)).id;
+      }
+      adProgress("Рекламные ролики загружены.");
     } catch (e) {
       A.busy = false;
       drawAtt();
@@ -3100,6 +3112,65 @@ function openClip(jid, cid) {
   drawClipDlg(true);
   $("#clipdlg").showModal();
 }
+async function generateClipCover(button) {
+  const j = jobOf(D.jid);
+  const c = j && j.clips.find(item => item.id === D.cid);
+  if (!c || c.status !== "done" || c.media_removed) throw new Error("Сначала создайте клип.");
+  const video = $("#stage video");
+  let source = video && video.readyState >= 2 && video.videoWidth ? video : null;
+  if (!source) {
+    if (!c.cover) throw new Error("Дождитесь загрузки кадра видео.");
+    source = await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("Кадр не загрузился. Воспроизведите видео и попробуйте снова."));
+      image.src = `/media/${encodeURIComponent(j.id)}/${encodeURIComponent(c.cover)}?v=${c.version}`;
+    });
+  }
+  const titleInput = $('#clipdlg [data-f="title"]');
+  const title = String((titleInput && titleInput.value) || c.title || j.title || "").trim().slice(0, 92);
+  const canvas = document.createElement("canvas");
+  canvas.width = 1080;
+  canvas.height = 1920;
+  const g = canvas.getContext("2d");
+  const sw = source.videoWidth || source.naturalWidth;
+  const sh = source.videoHeight || source.naturalHeight;
+  const scale = Math.max(1080 / sw, 1920 / sh);
+  g.drawImage(source, (1080 - sw * scale) / 2, (1920 - sh * scale) / 2, sw * scale, sh * scale);
+  if (title) {
+    const shadow = g.createLinearGradient(0, 1010, 0, 1920);
+    shadow.addColorStop(0, "rgba(20,14,11,0)");
+    shadow.addColorStop(1, "rgba(20,14,11,0.95)");
+    g.fillStyle = shadow;
+    g.fillRect(0, 1010, 1080, 910);
+    g.font = "bold 76px Segoe UI, sans-serif";
+    const lines = [];
+    let line = "";
+    for (const word of title.split(/\s+/)) {
+      const next = line ? line + " " + word : word;
+      if (line && g.measureText(next).width > 900) { lines.push(line); line = word; }
+      else line = next;
+    }
+    if (line) lines.push(line);
+    const visible = lines.slice(0, 3);
+    if (lines.length > 3) visible[2] += "…";
+    g.fillStyle = "#ff8b33";
+    g.fillRect(90, 1570 - (visible.length - 1) * 88, 107, 10);
+    g.fillStyle = "#fff";
+    visible.forEach((text, i) => g.fillText(text, 90, 1690 - (visible.length - i - 1) * 88, 900));
+  }
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error("Не удалось создать PNG.");
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `cover-${c.id}.png`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast("Обложка готова · PNG, 1080 × 1920", "ok");
+}
 function drawClipDlg(full) {
   var _a;
   const j = jobOf(D.jid), c = j == null ? void 0 : j.clips.find((x) => x.id === D.cid), dlg = $("#clipdlg");
@@ -3127,6 +3198,7 @@ function drawClipDlg(full) {
         <label class="f">Заголовок<input data-f="title" value="${esc(c.title)}"></label>
         <label class="f">Описание<textarea data-f="description" rows="2">${esc(c.description)}</textarea></label>
         <button class="btn" data-act="remake">${ic("scissors")}Save and re-make clip</button>
+        ${c.status === "done" && !c.media_removed ? `<button class="btn" type="button" data-act="generatecover">Скачать обложку</button><p class="sub">Обложка PNG из текущего кадра и заголовка. Для выбора кадра поставьте видео на паузу в нужном месте.</p>` : ""}
         <h3>Опубликовать</h3>
         <div id="dposts" class="row" style="gap:4px"></div>
         ${c.status === "done" && !c.media_removed ? studioHandoff(j, c, m) : ""}
@@ -3830,6 +3902,10 @@ document.addEventListener("click", async (e) => {
       toast("Клип создаётся заново…", "ok");
       return tick();
     }
+    if (a === "generatecover") {
+      b.disabled = true;
+      try { return await generateClipCover(b); } finally { b.disabled = false; }
+    }
     if (a === "writetext") {
       b.disabled = true;
       const was = b.textContent;
@@ -3923,12 +3999,14 @@ $("#main").addEventListener("scroll", () => $(".topbar").classList.toggle("stuck
     loop();
     if (S.status.tour && !$("#formdlg").open) setTimeout(startTour, 500);
     checkNew(true);
+    announceUpdate();
     setInterval(async () => {
       try {
         S.status = await api("/api/status");
         drawShell();
         if (S.view === "overview") drawOverview();
         checkNew();
+        announceUpdate();
       } catch {
       }
     }, 15e3);

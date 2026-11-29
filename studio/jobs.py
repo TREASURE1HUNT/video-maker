@@ -120,7 +120,7 @@ def clean_options(options) -> dict:
     """Only known settings, each inside its allowed range. Raises ValueError on nonsense."""
     out = {}
     for k, v in (options if isinstance(options, dict) else {}).items():
-        if k == "ad_id":
+        if k in ("ad_id", "postroll_id"):
             if not isinstance(v, str) or not re.fullmatch(r"[0-9a-f]{32}", v):
                 raise ValueError("Неверный идентификатор рекламного ролика.")
             out[k] = v
@@ -375,8 +375,11 @@ def create(source: dict, options: dict, enqueue=True, creator=None, kind="video"
     else:
         d, base, creator = config.user_dir(ctx.uid()) / "jobs" / jid, dict(DEFAULTS), None
     opts = {**base, **clean_options(options)}
-    if opts.get("ad_id") and not (config.user_dir(ctx.uid()) / "ad-inserts" / (opts["ad_id"] + ".video")).is_file():
-        raise ValueError("Рекламный ролик не найден. Загрузите его ещё раз.")
+    for key in ("ad_id", "postroll_id"):
+        token = opts.get(key)
+        if token and (not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{32}", token)
+                      or not (config.user_dir(ctx.uid()) / "ad-inserts" / (token + ".video")).is_file()):
+            raise ValueError("Рекламный ролик не найден. Загрузите его ещё раз.")
     if opts["min_len"] >= opts["max_len"]:
         opts["min_len"] = max(5, opts["max_len"] - 5)
     job = {"id": jid, "user": ctx.uid(), "kind": kind, "creator": creator, "dir": str(d), "created": time.time(), "source": source,
@@ -525,6 +528,9 @@ def render_one(job, clip, words):
         if re.fullmatch(r"[0-9a-f]{32}", ad_id):
             local["ad_path"] = config.user_dir(job["user"]) / "ad-inserts" / (ad_id + ".video")
             local["ad_position"] = opts.get("ad_position", 50)
+        postroll_id = opts.get("postroll_id", "")
+        if re.fullmatch(r"[0-9a-f]{32}", postroll_id):
+            local["postroll_path"] = config.user_dir(job["user"]) / "ad-inserts" / (postroll_id + ".video")
         near = _caption_words(job, clip, words, off) if clip.get("captions", True) else []
         out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"])
         clip.update(out, status="done", version=clip.get("version", 0) + 1, error=None)

@@ -342,7 +342,6 @@ try {
             if ($LASTEXITCODE -ne 0 -or !(Test-AppPython $python)) { throw 'Python dependency verification failed.' }
             Set-Content -LiteralPath $stamp -Value $hash -Encoding ascii
         }
-        $env:PEAKCUT_UPDATE_CHECK = '0'
         $log = Join-Path $root '.venv\peakcut-start.log'
         $stderr = Join-Path $root '.venv\peakcut-start-errors.log'
         $p = Start-Process -FilePath $python -WorkingDirectory $codeRoot -ArgumentList '-m','studio.server' -WindowStyle Hidden -PassThru -RedirectStandardOutput $log -RedirectStandardError $stderr

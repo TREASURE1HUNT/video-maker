@@ -55,6 +55,7 @@ try {
     & $git.Source -C $checkout merge-base --is-ancestor $head $latest
     if ($LASTEXITCODE -ne 0) { throw 'Update is not a fast-forward. Installed version was not changed.' }
     if ($env:VM_UPDATE_MODE -eq '--check') { Write-Host 'Update available.'; exit 0 }
+    $storageBefore = $null
     $listeners = @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)
     if ($listeners.Count) {
         $ids = @($listeners.OwningProcess | Select-Object -Unique)
@@ -65,6 +66,8 @@ try {
             ($server.ExecutablePath -ne $venv -and $parent.ExecutablePath -ne $venv)) {
             throw 'Port 8765 is not owned by this installation. Update skipped.'
         }
+        try { $storageBefore = (Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8765/api/storage' -TimeoutSec 5).path }
+        catch { Write-Warning 'Library status requires a browser session. The installation data will not be moved.' }
         Write-Host 'Finish any active jobs before restarting. Type YES to update and restart.'
         $answer = (Read-Host 'YES / no').Trim()
         if ($answer -notin @('yes','да','y')) {
@@ -76,6 +79,16 @@ try {
         Stop-Process -Id $ids[0]
         Wait-Process -Id $ids[0] -Timeout 10 -ErrorAction SilentlyContinue
     }
+    # Only the code checkout and the launcher are changed; data, .env and storage.json stay in $root.
+    & $git.Source -C $checkout merge --quiet --ff-only $latest
+    if ($LASTEXITCODE -ne 0) { throw 'Could not update the code checkout.' }
+    $newLauncher = Join-Path $checkout 'Start-video-maker.cmd'
+    if (Test-Path -LiteralPath $newLauncher -PathType Leaf) {
+        $payload = ([IO.File]::ReadAllText($newLauncher) -split '(?m)^:POWERSHELL_PAYLOAD\r?$',2)
+        if ($payload.Count -ne 2) { throw 'Invalid launcher received from GitHub.' }
+        [void][scriptblock]::Create($payload[1])
+        Copy-Item -LiteralPath $newLauncher -Destination $launcher -Force
+    }
     $env:PEAKCUT_PORT = '8765'
     & $launcher --check
     if ($LASTEXITCODE -ne 0) { throw 'The launcher reported a startup error.' }
@@ -84,6 +97,11 @@ try {
     $url = 'http://127.0.0.1:8765/app'
     $response = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 10
     if ($response.StatusCode -ne 200) { throw 'The updated app did not return HTTP 200.' }
+    if ($storageBefore) {
+        $storageAfter = (Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8765/api/storage' -TimeoutSec 5).path
+        if ($storageAfter -ne $storageBefore) { throw "The library path changed. Original library: $storageBefore. Restore this path in Settings > Storage." }
+        Write-Host "Library preserved: $storageAfter"
+    }
     Write-Host "Updated to $after (HTTP 200). Opening $url"
     & $launcher
     if ($LASTEXITCODE -ne 0) { throw "The app was updated, but the browser did not open. Open $url manually." }

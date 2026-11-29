@@ -303,12 +303,13 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
         # The title and description are also written into the file itself, for any place that reads them from it.
         meta = {"title": clip.get("title") or "", "description": clip.get("description") or "", "comment": clip.get("description") or ""}
         return _render_in(work, src, out_dir, name, start, end, layout, fg_h, ass, face=face, meta=meta,
-                          ad_path=clip.get("ad_path"), ad_position=clip.get("ad_position", 50))
+                          ad_path=clip.get("ad_path"), ad_position=clip.get("ad_position", 50),
+                          postroll_path=clip.get("postroll_path"))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
-def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layout, fg_h, ass: str, face=None, meta=None, ad_path=None, ad_position=50) -> dict:
+def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layout, fg_h, ass: str, face=None, meta=None, ad_path=None, ad_position=50, postroll_path=None) -> dict:
     global _qsv_ok
     (work / f"{name}.ass").write_text(ass, encoding="utf-8")
     (work / "f").mkdir()
@@ -344,6 +345,8 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
          "-q:v", "3", f"{name}.jpg"], cwd=work)
     if ad_path:
         _add_video_ad(work, name, ad_path, ad_position)
+    if postroll_path:
+        _append_postroll(work, name, postroll_path)
     for ext in ("mp4", "jpg", "ass"):
         shutil.move(str(work / f"{name}.{ext}"), str(out_dir / f"{name}.{ext}"))
     return {"file": f"{name}.mp4", "cover": f"{name}.jpg", "layout": layout}
@@ -389,6 +392,28 @@ def _add_video_ad(work, name, ad_path, percent):
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-movflags", "+faststart",
          str(work / "with-ad.mp4")], cwd=work, timeout=RENDER_SECONDS)
     (work / "with-ad.mp4").replace(clip)
+
+
+def _append_postroll(work, name, ad_path):
+    clip = work / f"{name}.mp4"
+    output = work / "with-postroll.mp4"
+    duration, has_audio, stream = ad_info(ad_path)
+    audio = "aformat=sample_rates=48000:channel_layouts=stereo"
+    scale = f"scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2"
+    filters = [
+        "[0:v:0]fps=30,setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v0]",
+        f"[1:{stream}]fps=30,{scale},setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v1]",
+        f"[0:a:0]{audio},asetpts=PTS-STARTPTS[a0]",
+        (f"[1:a:0]{audio},asetpts=PTS-STARTPTS,apad,atrim=duration={duration}[a1]" if has_audio
+         else f"anullsrc=r=48000:cl=stereo,atrim=duration={duration}[a1]"),
+        "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]",
+    ]
+    run(["ffmpeg", "-v", "error", "-y", "-i", str(clip), "-protocol_whitelist", "file",
+         "-format_whitelist", "mov,matroska,webm", "-i", str(ad_path), "-filter_complex_threads", "1",
+         "-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]", "-map_metadata", "0",
+         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-movflags", "+faststart",
+         str(output)], cwd=work, timeout=RENDER_SECONDS)
+    output.replace(clip)
 
 
 def _clip_duration(path):
