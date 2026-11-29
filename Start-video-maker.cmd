@@ -229,7 +229,10 @@ function Get-PeakCutStatus {
         try {
             $reader = [IO.StreamReader]::new($r.GetResponseStream())
             try { $content = $reader.ReadToEnd() } finally { $reader.Dispose() }
-            if ([int]$r.StatusCode -eq 200 -and $content -match '<title>\s*(?:PeakCut|video maker)') { return 'ready' }
+            if ([int]$r.StatusCode -eq 200 -and $content -match '<title>\s*(?:PeakCut|video maker)') {
+                if ($content -match '<meta name="video-maker-build" content="compatible-startup">') { return 'ready' }
+                return 'legacy'
+            }
         } finally { $r.Dispose() }
         return 'occupied'
     } catch {
@@ -249,6 +252,24 @@ try {
         Write-Host "Приложение распаковано: $root"
     }
     $state = Get-PeakCutStatus
+    if ($state -eq 'legacy') {
+        if ($check) { throw 'An older video maker server is running on port 8765. Run the new launcher without --check to replace it.' }
+        $listeners = @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)
+        $ids = @($listeners.OwningProcess | Select-Object -Unique)
+        if ($ids.Count -ne 1) { throw 'Could not identify the old server on port 8765.' }
+        $legacy = Get-CimInstance Win32_Process -Filter "ProcessId=$($ids[0])"
+        if (!$legacy -or $legacy.Name -ne 'python.exe' -or $legacy.CommandLine -notmatch '\s-m\s+studio\.server\s*$') {
+            throw 'Close the old video maker server manually, then retry.'
+        }
+        Write-Host 'An older video maker server is running. Finish any active jobs before restarting.'
+        if ((Read-Host 'Type YES to restart with the updated version').Trim() -ne 'YES') { return }
+        $still = Get-CimInstance Win32_Process -Filter "ProcessId=$($ids[0])"
+        if (!$still -or $still.CreationDate -ne $legacy.CreationDate) { throw 'Server changed while waiting. Try again.' }
+        Stop-Process -Id $ids[0]
+        Wait-Process -Id $ids[0] -Timeout 10 -ErrorAction SilentlyContinue
+        $state = Get-PeakCutStatus
+        if ($state -ne 'offline') { throw 'Port 8765 is still in use. Close the old server and retry.' }
+    }
     if ($state -eq 'occupied') { throw 'Port 8765 is already serving a different page.' }
     if ($state -eq 'offline') {
         $env:GIT_TERMINAL_PROMPT = '0'
