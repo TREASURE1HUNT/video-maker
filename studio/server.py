@@ -434,7 +434,8 @@ _LEGAL_HTML = ""
 @app.get("/app/{rest:path}")
 def app_page(rest: str = ""):
     """Every app address (/app/videos, /app/creators/<id>/setup ...) is the same page; it shows the right view."""
-    return FileResponse(WEB / "index.html", headers={"Cache-Control": "private, no-store"})
+    from . import updates
+    return FileResponse(WEB / "index.html", headers={"Cache-Control": "private, no-store", "X-Video-Maker-Commit": updates.RUNNING})
 
 
 @app.get("/admin")

@@ -10,6 +10,7 @@ exit /b %rc%
 $ErrorActionPreference = 'Stop'
 try {
     $root = Split-Path -LiteralPath $env:VM_UPDATER
+    Write-Host "Installation: $root"
     $launcher = Join-Path $root 'Start-video-maker.cmd'
     $checkout = Join-Path $root '.vm'
     $venv = Join-Path $root '.venv\Scripts\python.exe'
@@ -51,10 +52,18 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Could not read the fetched version.' }
     Write-Host "Installed: $head"
     Write-Host "GitHub:    $latest"
-    if ($head -eq $latest) { Write-Host 'Already up to date.'; exit 0 }
+    $running = ''
+    try {
+        $probe = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8765/app' -TimeoutSec 4
+        $running = [string]$probe.Headers['X-Video-Maker-Commit']
+    } catch {}
+    if ($head -eq $latest -and $running -eq $latest) {
+        Write-Host 'Files and running server are up to date.'
+        exit 0
+    }
     & $git.Source -C $checkout merge-base --is-ancestor $head $latest
     if ($LASTEXITCODE -ne 0) { throw 'Update is not a fast-forward. Installed version was not changed.' }
-    if ($env:VM_UPDATE_MODE -eq '--check') { Write-Host 'Update available.'; exit 0 }
+    if ($env:VM_UPDATE_MODE -eq '--check') { Write-Host 'Update or restart needed to activate the current version.'; exit 0 }
     $storageBefore = $null
     $listeners = @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)
     if ($listeners.Count) {
@@ -93,10 +102,11 @@ try {
     & $launcher --check
     if ($LASTEXITCODE -ne 0) { throw 'The launcher reported a startup error.' }
     $after = & $git.Source -C $checkout rev-parse HEAD
-    if ($LASTEXITCODE -ne 0 -or $after -eq $head) { throw 'The launcher did not apply the update.' }
+    if ($LASTEXITCODE -ne 0 -or $after -ne $latest) { throw 'The launcher did not apply the update.' }
     $url = 'http://127.0.0.1:8765/app'
     $response = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 10
     if ($response.StatusCode -ne 200) { throw 'The updated app did not return HTTP 200.' }
+    if ([string]$response.Headers["X-Video-Maker-Commit"] -ne $after) { throw "The server did not start the expected version." }
     if ($storageBefore) {
         $storageAfter = (Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8765/api/storage' -TimeoutSec 5).path
         if ($storageAfter -ne $storageBefore) { throw "The library path changed. Original library: $storageBefore. Restore this path in Settings > Storage." }
