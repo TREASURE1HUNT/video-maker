@@ -2873,6 +2873,31 @@ async function loadKeyBalance() {
     slot.textContent = "Остаток временно недоступен";
   }
 }
+const usageAiCheck = {busy: false, text: "", state: ""};
+function paintUsageAiCheck() {
+  const line = $("#usageAiCheck"), button = $('[data-act="usage-ai-check"]');
+  if (!line || !button) return;
+  line.textContent = usageAiCheck.text || "Короткий запрос к выбранной модели. Настройки не меняются.";
+  line.classList.toggle("err", usageAiCheck.state === "error");
+  button.disabled = usageAiCheck.busy;
+  button.textContent = usageAiCheck.busy ? "Проверяем…" : "Проверить подключение";
+}
+async function checkUsageAi() {
+  if (usageAiCheck.busy) return;
+  Object.assign(usageAiCheck, {busy:true, text:"Отправляем тестовый запрос к модели…", state:""});
+  paintUsageAiCheck();
+  const started = Date.now();
+  try {
+    const result = await send("/api/ai/test");
+    if (!result.ok) throw new Error("Модель не подтвердила ответ.");
+    Object.assign(usageAiCheck, {state:"ok", text:`Подключено · ${result.model} ответила за ${((Date.now() - started) / 1000).toFixed(1).replace(".", ",")} с.`});
+  } catch (error) {
+    Object.assign(usageAiCheck, {state:"error", text:`Проверка не прошла: ${error.message || "нет ответа от модели"}`});
+  } finally {
+    usageAiCheck.busy = false;
+    paintUsageAiCheck();
+  }
+}
 function tokenChart(daily) {
   const W = 1e3, H = 220, pl = 64, pb = 26, pt = 10, n = daily.length, ch = H - pt - pb;
   const peak = Math.max(...daily.map((d) => d.tokens), 1), top = peak * 1.15, cw = (W - pl) / n, bw = Math.min(14, cw - 6);
@@ -2903,6 +2928,9 @@ function drawUsage() {
     ${((_b = S.status.user) == null ? void 0 : _b.is_admin) ? `<div class="card"><div class="card-head">
       <div><h2>Осталось на API-ключе</h2><p id="keyBalance" role="status" class="sub">Проверяю остаток…</p></div>
       <button class="btn sm" type="button" data-act="balance-refresh">Обновить</button></div></div>` : ""}
+    ${S.status.user && S.status.user.is_admin ? `<div class="card"><div class="card-head">
+      <div><h2>Подключение ИИ</h2><p id="usageAiCheck" role="status" class="sub"></p></div>
+      <button class="btn sm" type="button" data-act="usage-ai-check">Проверить подключение</button></div></div>` : ""}
     <div class="tiles five" style="margin-top:${k.ready ? 0 : 16}px">
       <div class="tile"><i>${ic("bolt")}</i><b>${k.ready ? esc(k.provider || "Готово") : "Не настроено"}</b><span>${k.ready && k.model ? esc(k.model) : "Сервис ИИ"}</span></div>
       <div class="tile"><i>${ic("clock")}</i><b>${(k.today_calls || 0).toLocaleString("ru-RU")}</b><span>Запросов к ИИ сегодня</span></div>
@@ -2917,6 +2945,7 @@ function drawUsage() {
     <div class="card"><div class="card-head"><div><h2>Последние запросы к ИИ</h2><p class="sub">The latest ${(k.recent || []).length} AI calls</p></div></div>
       ${(k.recent || []).length ? `<div class="scroll"><table><tr><th>Когда</th><th>Действие</th><th>Автор</th><th>Видео</th><th class="num">Токены</th></tr>
       ${k.recent.map((u) => `<tr><td class="sub">${when(u.t)}</td><td>${esc(u.purpose)}</td><td>${esc(u.creator_name || "None")}</td><td class="sub">${esc(u.where || "")}</td><td class="num">${(u.tokens || 0).toLocaleString("ru-RU")}</td></tr>`).join("")}</table></div>` : `<p class="help">Запросов к ИИ пока нет.</p>`}</div>`;
+  paintUsageAiCheck();
 }
 const setTabs = () => {
   var _a, _b;
@@ -3733,6 +3762,7 @@ document.addEventListener("click", async (e) => {
       return dlg.showModal();
     }
     if (a === "balance-refresh") return loadKeyBalance();
+    if (a === "usage-ai-check") return checkUsageAi();
     if (a === "studio-copy") {
       const text = postText();
       await navigator.clipboard.writeText([text.title.trim(), text.description.trim()].filter(Boolean).join("\n\n"));
