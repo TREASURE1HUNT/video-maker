@@ -1131,7 +1131,7 @@ function startTour() {
     },
     {
       t: "You're ready to clip",
-      x: "Everything you make here is private to your account. Paste your first link and press Make clips.",
+      x: "Клипы видны только в вашем аккаунте. Вставьте ссылку и нажмите «вован пиздорван 52».",
       chips: [["link", "Paste a link"], ["scissors", "Создать клипы", 1]]
     }
   ];
@@ -1779,7 +1779,7 @@ function drawAdd(variant) {
       <button type="button" class="chip" data-act="toggleopts" aria-expanded="false">${ic("sliders")}Параметры</button>
       <span class="grow"></span><span class="hint">или перетащите сюда видеофайл</span>
       <button type="button" class="btn" data-act="linklive">${ic("radio")}Нарезать эфир</button>
-      <button class="btn primary" id="goBtn">${ic("scissors")}Создать клипы</button>
+      <button class="btn primary" id="goBtn">${ic("scissors")}вован пиздорван 52</button>
     </div>
     <div class="composer-opts" inert><div class="og">
       <fieldset class="ob wide insert-options"><legend class="ot">Вставки</legend>
@@ -2128,7 +2128,7 @@ function drawAtt() {
   if (b) {
     b.disabled = A.busy;
     const k = A.files.length + A.links.filter((l) => l.state === "ok").length;
-    b.innerHTML = A.busy ? `${ic("up")}Sending…` : A.queued ? `${ic("clock")}Finding video…` : `${ic("scissors")}Make clips${k > 1 ? ` (${k})` : ""}`;
+    b.innerHTML = A.busy ? `${ic("up")}Sending…` : A.queued ? `${ic("clock")}Finding video…` : `${ic("scissors")}вован пиздорван 52${k > 1 ? ` (${k})` : ""}`;
   }
 }
 async function lookUp(u) {
@@ -4222,7 +4222,7 @@ $("#main").addEventListener("scroll", () => $(".topbar").classList.toggle("stuck
         $("#url").value = link;
         onLink($("#url"));
         $("#url").focus();
-        toast("Your link is ready. Press Make clips.", "ok");
+        toast("Ссылка готова. Нажмите «вован пиздорван 52».", "ok");
       }
     } catch {
     }
