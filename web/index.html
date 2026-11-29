@@ -309,10 +309,11 @@ label.ck input{accent-color:var(--brand);margin:0}
 .chip:hover,.chip:focus-visible{background:#EDE3DB;color:var(--text)}
 .chip.on,.pick.open .chip{background:var(--brand-soft);color:var(--surface-ink)}
 .hint{font-size:12px;color:var(--faint);margin-right:6px}
-.composer-bar{flex-wrap:nowrap}
+.composer-actions{display:flex;flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-left:auto;min-width:0;max-width:100%}
+.composer-actions .btn{max-width:100%;min-width:0;white-space:normal;height:auto;min-height:38px;padding-block:7px;overflow-wrap:anywhere;text-align:center}
 .composer-bar .grow{display:none}
 .composer-bar .hint{flex:1 1 0;min-width:0;text-align:right;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-@media (max-width:560px){.composer-bar{flex-wrap:wrap}}
+@media (max-width:560px){.composer-actions{flex:1 1 100%}.composer-actions .btn{flex:1 1 132px}}
 .composer-opts{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .32s ease,opacity .25s ease}
 .composer-opts.open{grid-template-rows:1fr;opacity:1}
 .composer-opts>.og{min-height:0;overflow:hidden;padding:0 12px;transition:padding .32s ease}
@@ -786,7 +787,7 @@ dialog[open]{animation:fadein .16s ease}
   .content{padding:20px 16px 56px}
   .editor{grid-template-columns:1fr;overflow:auto}.editor video{max-height:52vh}
 }
-@media (max-width:560px){.composer-bar .btn.primary{width:100%;height:42px}.topbar #actions .btn{height:34px;padding:0 10px;font-size:13px}.topbar h1{font-size:17px}.hero{padding:40px 14px 28px}.hero h2{font-size:26px}.hint{display:none}.tiles{gap:10px}.tile{padding:14px}.two{grid-template-columns:1fr}}
+@media (max-width:560px){.composer-actions .btn{min-height:42px}.topbar #actions .btn{height:34px;padding:0 10px;font-size:13px}.topbar h1{font-size:17px}.hero{padding:40px 14px 28px}.hero h2{font-size:26px}.hint{display:none}.tiles{gap:10px}.tile{padding:14px}.two{grid-template-columns:1fr}}
 /* ---------- guided tour: dims the page, cuts a soft-moving hole around what each step talks about */
 #tour{position:fixed;inset:0;z-index:200}
 .tr-block{position:absolute;inset:0}
@@ -1778,8 +1779,8 @@ function drawAdd(variant) {
   })], "")}
       <button type="button" class="chip" data-act="toggleopts" aria-expanded="false">${ic("sliders")}Параметры</button>
       <span class="grow"></span><span class="hint">или перетащите сюда видеофайл</span>
-      <button type="button" class="btn" data-act="linklive">${ic("radio")}Нарезать эфир</button>
-      <button class="btn primary" id="goBtn">${ic("scissors")}вован пиздорван 52</button>
+      <div class="composer-actions"><button type="button" class="btn" data-act="linklive">${ic("radio")}Нарезать эфир</button>
+      <button class="btn primary" id="goBtn">${ic("scissors")}вован пиздорван 52</button></div>
     </div>
     <div class="composer-opts" inert><div class="og">
       <fieldset class="ob wide insert-options"><legend class="ot">Вставки</legend>
