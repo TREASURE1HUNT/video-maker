@@ -100,6 +100,7 @@ try {
         Copy-Item -LiteralPath $newLauncher -Destination $launcher -Force
     }
     $env:PEAKCUT_PORT = '8765'
+    $env:VM_SKIP_UPDATE_FETCH = "1"
     & $launcher --check
     if ($LASTEXITCODE -ne 0) { throw 'The launcher reported a startup error.' }
     $after = & $git.Source -C $checkout rev-parse HEAD

@@ -97,6 +97,7 @@ function Find-SupportedPython {
     }
 }
 function Save-VerifiedDependency([string]$Uri, [string]$File, [string]$Expected) {
+    $ProgressPreference = "SilentlyContinue"
     Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $File -TimeoutSec 240
     $stream = [IO.File]::OpenRead($File)
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -164,7 +165,11 @@ function Initialize-PortableGit {
         $zip = "$stage.zip"
         try {
             $url = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/MinGit-2.56.1-64-bit.zip'
-            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip -TimeoutSec 120
+            $previousProgress = $ProgressPreference
+            try {
+                $ProgressPreference = "SilentlyContinue"
+                Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip -TimeoutSec 120
+            } finally { $ProgressPreference = $previousProgress }
             $expected = '4A92850B6E917DA4FD010669B614B55DCCF5B0EC333A534CC4BE4700DFEFDAFD'
             $stream = [IO.File]::OpenRead($zip)
             $sha = [Security.Cryptography.SHA256]::Create()
@@ -289,7 +294,7 @@ try {
                 } else {
                     $origin = & git -C $checkout remote get-url origin
                     $dirty = & git -C $checkout status --porcelain
-                    if ($origin -ceq $remote -and !$dirty -and $LASTEXITCODE -eq 0) {
+                    if ($env:VM_SKIP_UPDATE_FETCH -ne "1" -and $origin -ceq $remote -and !$dirty -and $LASTEXITCODE -eq 0) {
                         & git -C $checkout -c credential.interactive=never fetch --quiet --no-tags origin main
                         if ($LASTEXITCODE -eq 0) {
                             & git -C $checkout merge --quiet --ff-only FETCH_HEAD
