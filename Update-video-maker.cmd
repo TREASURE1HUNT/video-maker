@@ -46,7 +46,8 @@ try {
     if ($LASTEXITCODE -ne 0 -or $origin -cne $remote) { throw 'Unexpected GitHub remote.' }
     $dirty = & $git.Source -C $checkout status --porcelain
     if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Local code changes detected; update skipped.' }
-    & $git.Source -C $checkout -c credential.interactive=never fetch --quiet --no-tags origin main
+    Write-Host "Connecting to GitHub to check for updates..."
+    & $git.Source -C $checkout -c credential.interactive=never -c http.lowSpeedLimit=1 -c http.lowSpeedTime=15 fetch --quiet --no-tags origin main
     if ($LASTEXITCODE -ne 0) { throw 'Could not reach GitHub. The installed version was not changed.' }
     $latest = & $git.Source -C $checkout rev-parse FETCH_HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Could not read the fetched version.' }
