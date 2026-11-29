@@ -126,13 +126,13 @@ def on_clip_ready(job, clip):
         topic = job.get("topic_detected")
     if topic or opts.get("topic_auto"):
         # Never leak clips into unrelated author routes, even when no account matches.
-        if topic and opts.get("topic_autopost") and clip.get("score", 0) > 0:
+        if not opts.get("autopost_disabled") and topic and opts.get("topic_autopost") and clip.get("score", 0) > 0:
             ids = topic_targets(topic, accounts.list_accounts())
             if ids:
                 enqueue(job, clip, ids)
         return
     c = creators.get(job["creator"])
-    if not c or not c["autopost"] or not c["accounts"]:
+    if opts.get("autopost_disabled") or not c or not c["autopost"] or not c["accounts"]:
         return
     if clip.get("score", 0) < c["post_min_score"]:
         return  # includes hand-made clips (score 0): those wait for you to press Post

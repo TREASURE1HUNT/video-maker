@@ -19,7 +19,7 @@ DEFAULTS = {"name": "", "channel": "", "style": "bounce", "layout": "blur", "cap
             "plan": "free", "decide_mode": "both", "must_clip_min": 0, "min_gap_min": 2,
             "game": "", "hook_text": "", "description_text": "",
             "trigger_words": "clip that, clip it",
-            "autopost": False, "accounts": [], "post_min_score": 75, "post_gap_min": 45, "daily_cap": 6,
+            "ad_id": "", "postroll_id": "", "ad_position": 50, "autopost": False, "accounts": [], "post_min_score": 75, "post_gap_min": 45, "daily_cap": 6,
             "privacy": "public", "post_footer": "", "rate_per_1k": 0.0, "channels": {},
             "lang": "en"}    # the language this creator speaks: picks the speech model, for live recordings too
 PLATFORMS = ("youtube", "twitch", "kick")
@@ -79,7 +79,13 @@ def _clean(data: dict) -> dict:
         if k not in data or data[k] is None:
             continue
         v = data[k]
-        if k in NUMERIC:
+        if k in ("ad_id", "postroll_id"):
+            if v != "" and (not isinstance(v, str) or not re.fullmatch(r"[0-9a-f]{32}", v)
+                            or not (config.user_dir(ctx.uid()) / "ad-inserts" / (v + ".video")).is_file()):
+                raise ValueError("Вставка не найдена. Загрузите файл ещё раз.")
+        elif k == "ad_position":
+            v = max(10, min(90, int(v)))
+        elif k in NUMERIC:
             lo, hi = NUMERIC[k]
             v = max(lo, min(hi, int(float(v))))
         elif k in ("auto_watch", "autopost", "ai_only_on_spike"):

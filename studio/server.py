@@ -1418,7 +1418,8 @@ def start_live_link(body: dict = Body(...)):
              "lang": "ru"}
     try:
         with _create_lock:
-            options = {"topic_auto": True}
+            options = {"topic_auto": True, "topic_autopost": body.get("autopost") is True,
+                       "autopost_disabled": body.get("autopost") is not True}
             if body.get("layout"):
                 options["layout"] = body["layout"]
             return jobs.public(live.start_session(c, url, options))

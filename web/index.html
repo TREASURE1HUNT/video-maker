@@ -1778,6 +1778,7 @@ function drawAdd(variant) {
     return { v: x.id, label: x.name, img: ((_a2 = x.profile) == null ? void 0 : _a2.pic) && x.profile.channel === x.channel ? avatarUrl(x) : "" };
   })], "")}
       <button type="button" class="chip" data-act="toggleopts" aria-expanded="false">${ic("sliders")}Параметры</button>
+      <label class="chip"><input id="o_autopost" type="checkbox" ${att().autopost ? "checked" : ""}> Автопостинг</label>
       <span class="grow"></span><span class="hint">или перетащите сюда видеофайл</span>
       <div class="composer-actions"><button type="button" class="btn" data-act="linklive">${ic("radio")}Нарезать эфир</button>
       <button class="btn primary" id="goBtn">${ic("scissors")}Сделай клипы</button></div>
@@ -1934,6 +1935,7 @@ function jobOptions() {
     return v === "" ? null : Number(v);
   };
   const o = {
+    autopost_disabled: !$("#o_autopost").checked,
     max_clips: n("#o_max"),
     min_len: n("#o_min"),
     max_len: n("#o_maxlen"),
@@ -2011,7 +2013,7 @@ function itemRoute(A, id) {
     <label class="ad-picker"><span>Вставка для этого видео</span><small>${esc(((_a = item.adFile) == null ? void 0 : _a.name) || "Не выбрана — используется общая вставка, если включена")}</small>
       <input type="file" data-route-ad accept=".mp4,.mov,.mkv,.webm"></label>
     ${item.adFile ? '<button type="button" class="btn sm" data-route-clear>Без своей вставки</button>' : ""}
-    <label class="ck"><input type="checkbox" data-route-auto ${item.auto ? "checked" : ""} ${(automatic ? !autoDestinations : !item.topic || !destinations.length) ? "disabled" : ""}> Автопубликация по теме</label>
+    <label class="ck"><input type="checkbox" data-route-auto ${A.autopost && item.auto !== false ? "checked" : ""} ${(!A.autopost || (automatic ? !autoDestinations : !item.topic || !destinations.length)) ? "disabled" : ""}> Автопубликация по теме</label>
     <small class="sub route-summary">${esc(summary)}</small></div>`;
 }
 document.addEventListener("change", (e) => {
@@ -2022,7 +2024,7 @@ document.addEventListener("change", (e) => {
   if (!item) return;
   if (target.matches("[data-route-topic]")) {
     item.topic = target.value;
-    item.auto = false;
+    delete item.auto;
   } else if (target.matches("[data-route-ad]")) {
     if (!target.files[0]) return;
     item.adFile = target.files[0];
@@ -2058,10 +2060,10 @@ async function itemOptions(item, opts2) {
   const o = { ...opts2 };
   if (item.topic === undefined || item.topic === "__auto__") {
     o.topic_auto = true;
-    o.topic_autopost = !!item.auto;
+    o.topic_autopost = !o.autopost_disabled && item.auto !== false;
   } else if (item.topic) {
     o.topic = item.topic;
-    o.topic_autopost = !!item.auto;
+    o.topic_autopost = !o.autopost_disabled && item.auto !== false;
   }
   if (item.adFile) {
     if (adStillDownloading(item.adFile) || item.adFile.size > 50 * 1024 * 1024 || !/\.(mp4|mov|mkv|webm)$/i.test(item.adFile.name))
@@ -2353,6 +2355,12 @@ function adProgress(message = "", percent = null, error = false, uploading = fal
 const adStillDownloading = (file) => /\.(crdownload|part|download)$/i.test((file == null ? void 0 : file.name) || "");
 const adDownloadMessage = "Скачивание файла не завершено. Выберите готовый ролик после завершения загрузки.";
 document.addEventListener("change", (e) => {
+  if (/^creator_(midroll|postroll)/.test(e.target.id)) { dirty(true); return; }
+  if (e.target.id === "o_autopost") {
+    att().autopost = e.target.checked;
+    drawAtt();
+    return;
+  }
   if (e.target.id === "o_inserts") {
     $("#o_mid_fields").hidden = !e.target.checked;
     return;
@@ -2452,7 +2460,7 @@ async function makeClips() {
     drawAtt();
     try {
       if (l.info && l.info.is_live && /^https?:\/\/(?:[^/]+\.)?(?:twitch\.tv|youtube\.com|youtu\.be)\//i.test(l.url)) {
-        await send("/api/live/start", {url:l.url, creator:who, layout:opts2.layout});
+        await send("/api/live/start", {url:l.url, creator:who, layout:opts2.layout, autopost:!opts2.autopost_disabled});
       } else {
         await send("/api/jobs", { url: l.url, options: await itemOptions(l, opts2), creator: who });
       }
@@ -2750,7 +2758,17 @@ function drawCreatorForm() {
         <label class="f">Клипов на видео<input data-k="max_clips" type="number" value="${c.max_clips}"></label>
         <label class="f span">Крупный текст на каждом клипе<input data-k="hook_text" maxlength="60" value="${esc(c.hook_text || "")}" placeholder="Если оставить пустым, ИИ предложит свой вариант для каждого клипа"><small class="sub" style="font-weight:400">For a campaign that asks for a set line on every clip. It is shown exactly as typed.</small></label>
         <label class="f span">Описание для каждого клипа<textarea data-k="description_text" rows="3" maxlength="2000" placeholder="Если оставить пустым, ИИ предложит свой вариант для каждого клипа">${esc(c.description_text || "")}</textarea><small class="sub" style="font-weight:400">Written once, used as the description of every clip of this creator, exactly as typed. It is posted as it is, without the AI's hashtags.</small></label>
-        <label class="f">Сколько минут эфира хранить<input data-k="buffer_min" type="number" value="${c.buffer_min}"></label></div></div>
+        <label class="f">Сколько минут эфира хранить<input data-k="buffer_min" type="number" value="${c.buffer_min}"></label></div>
+        <fieldset class="ob insert-options" style="margin-top:16px"><legend class="ot">Вставки автора</legend>
+          <p class="sub">Используются в новых клипах из видео и эфиров этого автора. Форматы MP4, MOV, MKV, WEBM — до 30 секунд и 50 МБ.</p>
+          <div class="insert-fields">
+            <label class="ad-picker"><span>Вставка внутри клипа</span><small>${c.ad_id ? "Файл сохранён. Можно выбрать другой." : "Файл не выбран."}</small><input type="file" id="creator_midroll" accept=".mp4,.mov,.mkv,.webm"></label>
+            ${c.ad_id ? '<label class="ck"><input type="checkbox" id="creator_midroll_remove">Удалить сохранённую вставку</label>' : ""}
+            <label class="f">Позиция вставки (%)<input data-k="ad_position" type="number" min="10" max="90" value="${c.ad_position || 50}"></label>
+            <label class="ad-picker"><span>Постролл — видео в конце клипа</span><small>${c.postroll_id ? "Файл сохранён. Можно выбрать другой." : "Файл не выбран."}</small><input type="file" id="creator_postroll" accept=".mp4,.mov,.mkv,.webm"></label>
+            ${c.postroll_id ? '<label class="ck"><input type="checkbox" id="creator_postroll_remove">Удалить сохранённый постролл</label>' : ""}
+          </div>
+        </fieldset></div>
     <div class="card"><h2>Публикация</h2><p class="help">${A.length ? "Choose the accounts this creator's clips go to. One account can be shared by several creators." : "No accounts are connected yet. Connect one in Settings, then come back."}</p>
       ${A.length ? `<div class="row" style="margin-bottom:16px">${A.map((a) => `<label class="ck"><input type="checkbox" data-acc value="${esc(a.id)}" ${c.accounts.includes(a.id) ? "checked" : ""}>${esc(a.label)} · ${esc(a.name)}</label>`).join("")}</div>` : `<button class="btn" data-act="go" data-v="settings" style="margin-bottom:16px">${ic("cog")}Open Settings</button>`}
       <div class="fields"><label class="sw span"><input type="checkbox" data-k="autopost" ${c.autopost ? "checked" : ""}><span>Публиковать новые клипы автоматически<small>Клипы с высокой оценкой публикуются без подтверждения.</small></span></label>
@@ -2778,17 +2796,32 @@ const dirty = (on) => {
   var _a;
   return (_a = $("#savebar")) == null ? void 0 : _a.classList.toggle("on", on);
 };
+let creatorSaving = false;
 async function saveCreator(quiet) {
+  if (creatorSaving) return false;
+  creatorSaving = true;
   try {
-    await send(`/api/creators/${creatorId()}`, creatorForm(), "PUT");
+    const cid = creatorId(), data = creatorForm();
+    const picks = [["ad_id", "#creator_midroll"], ["postroll_id", "#creator_postroll"]].map(([key,id]) => {
+      const input = $(id), remove = $(id + "_remove");
+      return {key, file:input && input.files[0], remove:remove && remove.checked};
+    });
+    for (const pick of picks) {
+      if (pick.file) {
+        if (pick.file.size > 50 * 1024 * 1024 || !/\.(mp4|mov|mkv|webm)$/i.test(pick.file.name)) throw new Error("Выберите видео MP4, MOV, MKV или WEBM до 50 МБ.");
+        data[pick.key] = (await sendAdInsert(pick.file)).id;
+      } else if (pick.remove) data[pick.key] = "";
+    }
+    await send(`/api/creators/${cid}`, data, "PUT");
     dirty(false);
     if (!quiet) toast("Сохранено", "ok");
     await tick();
+    if (creatorId() === cid) drawCreatorForm();
     return true;
   } catch (e) {
     toast(e.message, "bad");
     return false;
-  }
+  } finally { creatorSaving = false; }
 }
 function drawLog() {
   const c = creator();
@@ -3956,7 +3989,7 @@ document.addEventListener("click", async (e) => {
       b.textContent = "Проверяем эфир…";
       try {
         const cid = targetCreator();
-        await send("/api/live/start", {url, creator:cid, layout:$("#o_layout").value});
+        await send("/api/live/start", {url, creator:cid, layout:$("#o_layout").value, autopost:$("#o_autopost").checked});
         await tick();
         go(cid ? "c:" + cid : "library", "clips");
         toast("Запись эфира началась. Кнопки последних 30 и 60 секунд станут доступны по мере заполнения буфера.", "ok");

@@ -128,7 +128,7 @@ def clean_options(options) -> dict:
         if k == "topic":
             out[k] = accounts.topic_name(v)
             continue
-        if k in ("topic_auto", "topic_autopost"):
+        if k in ("topic_auto", "topic_autopost", "autopost_disabled"):
             if type(v) is not bool:
                 raise ValueError("Неверная настройка публикации по теме.")
             out[k] = v
@@ -374,7 +374,7 @@ def create(source: dict, options: dict, enqueue=True, creator=None, kind="video"
     c = creators.get(creator) if creator else None
     if c:
         d = creators.root(c["id"]) / ("live" if kind == "live" else "videos") / jid
-        base = {**DEFAULTS, **{k: c[k] for k in ("max_clips", "min_len", "max_len", "style", "layout", "captions", "lang") if k in c},
+        base = {**DEFAULTS, **{k: c[k] for k in ("max_clips", "min_len", "max_len", "style", "layout", "captions", "lang", "ad_id", "ad_position", "postroll_id") if k in c},
                 "hook_text": creators.clean_hook(c.get("hook_text")),
                 "description_text": creators.clean_description(c.get("description_text"))}
     else:
