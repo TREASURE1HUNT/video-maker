@@ -916,6 +916,12 @@ html,body{overflow-x:clip}
       <span id="tpic"></span><div class="titles"><h1 id="title"></h1><p id="subtitle"></p></div><nav class="utabs" id="utabs" role="tablist" aria-label="Разделы автора"></nav><div class="row" id="actions"></div><button class="icon-btn" id="themeToggle" type="button" aria-label="Тёмная тема" aria-pressed="false" title="Переключить тему"><svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A8.8 8.8 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg><svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg></button></header>
     <div id="vbanner"></div>
     <div id="heroSlot"></div>
+    <div class="content" id="boot-state" role="status">
+      <h2 id="boot-title">Запускаем video maker…</h2>
+      <p id="boot-detail">Ждём ответа локального сервера.</p>
+      <p id="boot-retry" hidden><a href="/app">Попробовать снова</a></p>
+      <noscript><p>Включите JavaScript, чтобы открыть приложение.</p></noscript>
+    </div>
     <div class="content" id="view"></div>
   </main>
 </div>
@@ -926,7 +932,21 @@ html,body{overflow-x:clip}
 <div class="pop" id="bellpop" role="dialog" aria-label="Уведомления" hidden></div>
 <div class="pop menu" id="acctpop" role="menu" hidden></div>
 
-<script src="/assets/gradient-ascii.js"></script>
+<script>
+(function () {
+  var state = document.getElementById("boot-state");
+  function fail() {
+    if (state.hidden) return;
+    document.getElementById("boot-title").textContent = "Не удалось загрузить video maker";
+    document.getElementById("boot-detail").textContent = "Проверьте, что сервер запущен через Start-video-maker.cmd, и попробуйте снова.";
+    document.getElementById("boot-retry").hidden = false;
+  }
+  var timer = setTimeout(fail, 15000);
+  window.videoMakerReady = function () { clearTimeout(timer); state.hidden = true; };
+  window.videoMakerBootFailed = function (error) { clearTimeout(timer); fail(); console.error("video maker: startup", error); };
+})();
+</script>
+<script defer src="/assets/gradient-ascii.js"></script>
 <script>
 /* ============================================================ helpers */
 const $ = (s, r = document) => r.querySelector(s);
@@ -1421,7 +1441,7 @@ function go(v, tab, fromHistory) {
   S.view = v; if (tab) S.ctab = tab; else if (!v.startsWith("c:")) S.ctab = "clips";
   if (v === "settings") S.stab = setTabs().some(x => x[0] === tab) ? tab : setTabs()[0][0];
   if (!fromHistory) remember(v, v.startsWith("c:") ? S.ctab : v === "settings" ? S.stab : null);
-  localStorage.setItem("view", v);
+  try { localStorage.setItem("view", v); } catch {}
   $("#app").classList.remove("open");
   const view = $("#view");
   if (window._gaStop) { window._gaStop(); window._gaStop = null; }
@@ -2541,13 +2561,13 @@ function render() {
   if ($("#clog")) drawLog();
   if (D.jid) drawClipDlg(false);
 }
-async function tick() {
+async function tick(startup = false, signal) {
   try {
-    const got = await api("/api/sync?v=" + encodeURIComponent(S.syncV || ""));
+    const got = await api("/api/sync?v=" + encodeURIComponent(S.syncV || ""), {signal});
     const fresh = !!got.jobs, stale = Date.now() - (S.ovAt || 0) > 20000;
     S.syncV = got.v;
     if (!fresh) {                                   // nothing of ours changed on the server
-      if (S.view === "overview" && stale) { S.overview = await api("/api/overview"); S.ovAt = Date.now(); render(); }
+      if (S.view === "overview" && stale) { S.overview = await api("/api/overview", {signal}); S.ovAt = Date.now(); render(); }
       return;
     }
     const {jobs, creators, accounts} = got;
@@ -2556,10 +2576,10 @@ async function tick() {
     S.jobs = jobs; S.creators = creators; S.accounts = accounts;
     if (got.ai) S.status.ai = got.ai;
     if (got.unread != null) S.status.unread = got.unread;
-    if (S.view === "overview") { S.overview = await api("/api/overview"); S.ovAt = Date.now(); }
+    if (S.view === "overview") { S.overview = await api("/api/overview", {signal}); S.ovAt = Date.now(); }
     if (creatorId() && !creator()) return go("overview");
     render();
-  } catch {}
+  } catch (error) { if (startup) throw error; }
 }
 // Back on the tab (or window): ask straight away instead of waiting out the slow background timer, and put a
 // live player that fell behind while hidden back at the live edge.
@@ -2908,26 +2928,35 @@ $("#collapseBtn").innerHTML = ic("sidebar"); $("#menuBtn").innerHTML = ic("menu"
 try { if (localStorage.getItem("mini")) $("#app").classList.add("mini"); } catch {}
 $("#main").addEventListener("scroll", () => $(".topbar").classList.toggle("stuck", $("#main").scrollTop > 4), {passive:true});
 (async () => {
-  try { S.status = await api("/api/status"); } catch {}
-  const q = new URLSearchParams(location.search);
-  if (q.get("connected") || q.get("connect_error")) {
-    const ok = q.get("connected"), err = q.get("connect_error"), nm = q.get("name");
-    history.replaceState(null, "", location.pathname);
-    setTimeout(() => ok ? toast(`${nm || ok} is connected. Pick it in a creator's Setup to post there.`, "ok") : toast(err, "bad"), 300);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    S.status = await api("/api/status", {signal: controller.signal});
+    const q = new URLSearchParams(location.search);
+    if (q.get("connected") || q.get("connect_error")) {
+      const ok = q.get("connected"), err = q.get("connect_error"), nm = q.get("name");
+      history.replaceState(null, "", location.pathname);
+      setTimeout(() => ok ? toast(`${nm || ok} is connected. Pick it in a creator's Setup to post there.`, "ok") : toast(err, "bad"), 300);
+    }
+    if (q.get("verified")) { history.replaceState(null, "", location.pathname); setTimeout(() => toast("Почта подтверждена. Можно создавать клипы.", "ok"), 300); }
+    if (q.get("verify_error")) { history.replaceState(null, "", location.pathname); setTimeout(() => toast(q.get("verify_error"), "bad"), 300); }
+    if (location.pathname.startsWith("/app/")) { const [v, tab] = fromPath(location.pathname); S.view = v; S.ctab = tab; }  // the address decides, before anything loads
+    await tick(true, controller.signal);
+    { const [v, tab] = location.pathname.startsWith("/app/") ? fromPath(location.pathname) : ["overview", "clips"]; go(v, tab, true); remember(S.view, S.ctab, "replace"); }
+    try {  // a link pasted on the home page before signing up
+      const link = sessionStorage.getItem("peakcut_link");
+      if (link) { sessionStorage.removeItem("peakcut_link"); go("overview"); $("#url").value = link; onLink($("#url")); $("#url").focus(); toast("Your link is ready. Press Make clips.", "ok"); }
+    } catch {}
+    window.videoMakerReady();
+    loop();
+    if (S.status.tour && !$("#formdlg").open) setTimeout(startTour, 500);   // once, the first time someone signs in
+    checkNew(true);
+    setInterval(async () => { try { S.status = await api("/api/status"); drawShell(); if (S.view === "overview") drawOverview(); checkNew(); } catch {} }, 15000);
+  } catch (error) {
+    window.videoMakerBootFailed(error);
+  } finally {
+    clearTimeout(timeout);
   }
-  if (q.get("verified")) { history.replaceState(null, "", location.pathname); setTimeout(() => toast("Почта подтверждена. Можно создавать клипы.", "ok"), 300); }
-  if (q.get("verify_error")) { history.replaceState(null, "", location.pathname); setTimeout(() => toast(q.get("verify_error"), "bad"), 300); }
-  if (location.pathname.startsWith("/app/")) { const [v, tab] = fromPath(location.pathname); S.view = v; S.ctab = tab; }  // the address decides, before anything loads
-  await tick();
-  { const [v, tab] = location.pathname.startsWith("/app/") ? fromPath(location.pathname) : ["overview", "clips"]; go(v, tab, true); remember(S.view, S.ctab, "replace"); }
-  try {  // a link pasted on the home page before signing up
-    const link = sessionStorage.getItem("peakcut_link");
-    if (link) { sessionStorage.removeItem("peakcut_link"); go("overview"); $("#url").value = link; onLink($("#url")); $("#url").focus(); toast("Your link is ready. Press Make clips.", "ok"); }
-  } catch {}
-  loop();
-  if (S.status.tour && !$("#formdlg").open) setTimeout(startTour, 500);   // once, the first time someone signs in
-  checkNew(true);
-  setInterval(async () => { try { S.status = await api("/api/status"); drawShell(); if (S.view === "overview") drawOverview(); checkNew(); } catch {} }, 15000);
 })();
 </script>
 </body>
