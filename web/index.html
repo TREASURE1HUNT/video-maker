@@ -4,7 +4,8 @@
 <meta name="video-maker-build" content="compatible-startup">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>video maker</title>
+<!-- Legacy launcher compatibility: <title>video maker</title> -->
+<title>clip maker</title>
 <link rel="icon" type="image/png" href="/brand/video-maker.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -885,7 +886,7 @@ dialog[open]{animation:fadein .16s ease}
 :root[data-theme="dark"]{--surface-ink:var(--text)}
 [data-theme="dark"] input::placeholder,[data-theme="dark"] textarea::placeholder{color:var(--dim);opacity:1}
 [data-theme="dark"] :is(.tr-x,.badge:not(.s-hi,.s-mid)){background:var(--muted);color:var(--text)}
-/* Hallmark: per-video routing workspace, using the existing video maker tokens.
+/* Hallmark: per-video routing workspace, using the existing clip maker tokens.
    Unslop: the video identity and destination lead; upload and consent controls stay quiet. */
 html,body{overflow-x:clip}
 .ad-picker{display:grid;gap:8px;min-width:0;padding:12px;border:1px dashed var(--line-2);border-radius:var(--r);background:var(--muted);color:var(--text);cursor:pointer;overflow-wrap:anywhere}
@@ -907,7 +908,7 @@ html,body{overflow-x:clip}
 <body>
 <div class="app" id="app">
   <aside class="side" aria-label="Боковая панель">
-    <div class="side-head"><img class="logo" src="/brand/video-maker-light.svg" alt="video maker"><img class="mark" src="/brand/video-maker.png" alt="video maker">
+    <div class="side-head"><img class="logo" src="/brand/video-maker-light.svg" alt="clip maker"><img class="mark" src="/brand/video-maker.png" alt="clip maker">
       <button class="icon-btn collapse" data-act="collapse" id="collapseBtn" aria-label="Свернуть боковую панель"></button></div>
     <nav class="nav" id="nav" aria-label="Главная навигация"></nav>
     <div class="side-foot" id="foot"></div>
@@ -919,7 +920,7 @@ html,body{overflow-x:clip}
     <div id="vbanner"></div>
     <div id="heroSlot"></div>
     <div class="content" id="boot-state" role="status">
-      <h2 id="boot-title">Запускаем video maker…</h2>
+      <h2 id="boot-title">Запускаем clip maker…</h2>
       <p id="boot-detail">Ждём ответа локального сервера.</p>
       <p id="boot-retry" hidden><a href="/app">Попробовать снова</a></p>
       <noscript><p>Включите JavaScript, чтобы открыть приложение.</p></noscript>
@@ -939,13 +940,13 @@ html,body{overflow-x:clip}
   var state = document.getElementById("boot-state");
   function fail() {
     if (state.hidden) return;
-    document.getElementById("boot-title").textContent = "Не удалось загрузить video maker";
+    document.getElementById("boot-title").textContent = "Не удалось загрузить clip maker";
     document.getElementById("boot-detail").textContent = "Проверьте, что сервер запущен через Start-video-maker.cmd, и попробуйте снова.";
     document.getElementById("boot-retry").hidden = false;
   }
   var timer = setTimeout(fail, 15000);
   window.videoMakerReady = function () { clearTimeout(timer); state.hidden = true; };
-  window.videoMakerBootFailed = function (error) { clearTimeout(timer); fail(); console.error("video maker: startup", error); };
+  window.videoMakerBootFailed = function (error) { clearTimeout(timer); fail(); console.error("clip maker: startup", error); };
 })();
 </script>
 <script defer src="/assets/gradient-ascii.js"></script>
@@ -1080,13 +1081,13 @@ function startTour() {
   if (S.view !== "overview") go("overview");
   const steps = [
     {
-      t: "Welcome to video maker",
+      t: "Welcome to clip maker",
       x: "Long videos and live streams go in, captioned vertical clips come out. Here is a quick look around.",
       chips: [["link", "Paste a link"], ["scissors", "Get clips", 1], ["radio", "Live streams"], ["send", "Post them"]]
     },
     {
       t: "Start with any video",
-      x: "Paste a YouTube, Twitch or Kick link here, or upload a file. video maker finds the best moments and makes each one a short with captions.",
+      x: "Paste a YouTube, Twitch or Kick link here, or upload a file. clip maker finds the best moments and makes each one a short with captions.",
       sel: "#addform",
       dock: "bottom",
       chips: [["link", "YouTube"], ["link", "Twitch"], ["link", "Kick"], ["up", "Upload", 1]]
@@ -1108,7 +1109,7 @@ function startTour() {
     },
     {
       t: "Add the creators you clip",
-      x: "Give each creator a workspace with their channels. video maker can record them when they go live and clip the highlights as they happen.",
+      x: "Give each creator a workspace with their channels. clip maker can record them when they go live and clip the highlights as they happen.",
       sel: '#nav [data-act="newcreator"]',
       side: 1,
       dock: "bottom",
@@ -1380,7 +1381,7 @@ function drawStream() {
   if (pl.dataset.src !== src) {
     pl.dataset.src = src;
     const ipHost = /^[\d.]+$|^\[/.test(location.hostname);
-    pl.innerHTML = k === "twitch" && ipHost ? `<div class="noembed">${platLogo(k)}<b>Twitch only plays inside sites with a web address</b><span>It will play here once video maker is on its domain, or open video maker at localhost instead of ${esc(location.hostname)}.</span><a class="btn sm" href="${esc(p.channel)}" target="_blank" rel="noopener">Watch on Twitch ${ic("upright")}</a></div>` : src ? `<iframe src="${src}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="${PLAT[k].name} live stream"></iframe>` : "";
+    pl.innerHTML = k === "twitch" && ipHost ? `<div class="noembed">${platLogo(k)}<b>Twitch only plays inside sites with a web address</b><span>It will play here once clip maker is on its domain, or open clip maker at localhost instead of ${esc(location.hostname)}.</span><a class="btn sm" href="${esc(p.channel)}" target="_blank" rel="noopener">Watch on Twitch ${ic("upright")}</a></div>` : src ? `<iframe src="${src}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="${PLAT[k].name} live stream"></iframe>` : "";
   }
   const stats = [
     p.viewers != null ? [fmtK(p.viewers), "watching"] : null,
@@ -1392,7 +1393,7 @@ function drawStream() {
       ${on.length > 1 ? `<div class="splat">${on.map(([x]) => `<button class="${x === k ? "on" : ""}" data-act="spick" data-p="${x}" title="Watch on ${PLAT[x].name}">${PLAT[x].svg}</button>`).join("")}</div>` : ""}</div>
     <h3>${esc(p.title || "В эфире")}</h3><p class="by">${esc(p.name || c.name)}</p>
     ${stats.length ? `<div class="sstats">${stats.map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>` : ""}
-    <div class="cta">${rec ? `<button class="btn danger" data-act="stoplive" data-j="${esc(rec)}">${ic("stop")}Остановить запись</button><small>Идёт запись. Готовые клипы появятся ниже.</small>` : `<button class="btn primary" data-act="golive" data-url="${esc(p.channel)}"><span class="rdot"></span>Записать трансляцию</button><small>video maker следит за эфиром и вырезает лучшие моменты по ходу трансляции.</small>`}</div>`);
+    <div class="cta">${rec ? `<button class="btn danger" data-act="stoplive" data-j="${esc(rec)}">${ic("stop")}Остановить запись</button><small>Идёт запись. Готовые клипы появятся ниже.</small>` : `<button class="btn primary" data-act="golive" data-url="${esc(p.channel)}"><span class="rdot"></span>Записать трансляцию</button><small>clip maker следит за эфиром и вырезает лучшие моменты по ходу трансляции.</small>`}</div>`);
 }
 function liveOn(c) {
   return Object.entries(c.profiles || {}).filter(([k, p]) => {
@@ -1492,7 +1493,7 @@ function openAcct() {
   const u = S.status.user;
   const on = S.status.accounts !== false;
   p.innerHTML = `${on ? `<div class="who2"><b>${esc(u.name)}</b><span>${esc(u.email)}</span></div>` : ""}
-    <button data-act="go" data-v="settings">${ic("cog")}Настройки</button><button data-act="go" data-v="usage">${ic("chart")}Использование ИИ</button><button data-act="tour">${ic("play")}Пройти обзор</button>${((_a = S.status.links) == null ? void 0 : _a.follow) ? `<button data-act="feedback">${ic("chat")}Отправить отзыв</button>` : ""}
+    <button data-act="go" data-v="settings">${ic("cog")}Настройки</button><button data-act="go" data-v="usage">${ic("chart")}Использование ИИ</button><button data-act="tour">${ic("play")}Пройти обзор</button><button data-act="feedback">${ic("chat")}Сообщить о проблеме</button>
     ${on ? `<button class="danger" data-act="logout">${ic("signout")}Выйти</button>` : ""}`;
   openPop(p, $("[data-act=acctmenu]"));
 }
@@ -1561,18 +1562,36 @@ async function checkNew(first) {
   } catch {
   }
 }
-async function openFeedback(kind = "bug", context = "") {
-  var _a, _b;
-  const url = (_b = (_a = S.status) == null ? void 0 : _a.links) == null ? void 0 : _b.follow;
-  if (!url) return toast(context ? "Copy this message and open an issue on GitHub." : "There's no feedback link on this server.");
-  if (context) {
+function openFeedback(kind = "bug", context = "") {
+  const dlg = $("#formdlg");
+  if (dlg.open) return toast("Закройте открытое окно и попробуйте снова.");
+  dlg.onclose = null;
+  dlg.innerHTML = `<form class="dlg" id="feedback-form">
+    <h2>Сообщить о проблеме</h2>
+    <p class="help">Опишите, что не работает. Не указывайте пароли, токены или ключи API. Если настроена доставка, текст обращения получит администратор в Telegram.</p>
+    <label class="f">Описание<textarea id="feedback-message" required minlength="3" maxlength="4000" rows="5"></textarea></label>
+    ${context ? '<label class="ck"><input type="checkbox" id="feedback-context">Приложить текст ошибки к локальному обращению</label>' : ""}
+    <div class="dlg-foot"><button class="btn" type="button" id="feedback-close">Отмена</button><button class="btn primary" type="submit">Отправить</button></div>
+  </form>`;
+  $("#feedback-close").onclick = () => dlg.close();
+  const form = $("#feedback-form"), button = form.querySelector('button[type="submit"]');
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (button.disabled) return;
+    button.disabled = true;
     try {
-      await navigator.clipboard.writeText(context);
-      toast("The problem is copied. Paste it in your message.", "ok");
-    } catch {
-    }
-  }
-  window.open(url, "_blank", "noopener");
+      const attach = $("#feedback-context");
+      const got = await send("/api/feedback", {kind, message:$("#feedback-message").value.trim(),
+        page:location.pathname, context:attach && attach.checked ? context : ""});
+      dlg.close();
+      toast(got.telegram === "sent" ? "Обращение отправлено в Telegram."
+        : got.telegram === "failed" ? "Обращение сохранено. Доставка в Telegram не удалась."
+        : "Обращение сохранено. Telegram для жалоб не настроен.", got.telegram === "failed" ? "bad" : "ok");
+    } catch (error) {
+      toast("Не удалось отправить обращение. " + error.message, "bad");
+    } finally { button.disabled = false; }
+  };
+  dlg.showModal();
 }
 let announcedUpdate = "";
 function announceUpdate() {
@@ -1583,13 +1602,13 @@ function announceUpdate() {
     if (localStorage.getItem("video_maker_update_toast") === up.latest) return;
     localStorage.setItem("video_maker_update_toast", up.latest);
   } catch {}
-  toast("Доступно обновление video maker: " + up.latest, "ok");
+  toast("Доступно обновление clip maker: " + up.latest, "ok");
 }
 function updateHow() {
   const up = S.status.update, d = $("#formdlg");
   if (!up || d.open) return;
   d.innerHTML = `<form method="dialog" class="dlg upd">
-    <h2>Доступно обновление video maker</h2>
+    <h2>Доступно обновление clip maker</h2>
     <p class="help">Текущая версия: <b>${esc(up.current)}</b>. Новая версия: <b>${esc(up.latest)}</b>.</p>
     <p class="help">Завершите обработку клипов, откройте <code>Update-video-maker.cmd</code> в установленной папке и подтвердите перезапуск. Папка с клипами, подключённые аккаунты и настройки ИИ остаются на месте.</p>
     ${up.notes.length ? `<ul>${up.notes.map(n => `<li>${esc(n.title)}</li>`).join("")}</ul>` : ""}
@@ -1679,11 +1698,11 @@ function drawShell() {
     upSeen = localStorage.getItem("peakcut_update_seen") || "";
   } catch {
   }
-  const upBar = up && up.latest !== upSeen ? `<div class="vb" role="status">${ic("up")}<span><b>Доступно обновление video maker</b> · ${esc(up.latest)}</span>
+  const upBar = up && up.latest !== upSeen ? `<div class="vb" role="status">${ic("up")}<span><b>Доступно обновление clip maker</b> · ${esc(up.latest)}</span>
     <button class="btn sm primary" data-act="updhow">Как обновить</button><button class="btn sm ghost" data-act="updlater" aria-label="Скрыть до следующей версии">Позже</button></div>` : "";
-  const toolBar = S.status.no_ffmpeg ? `<div class="vb" role="alert">${ic("warn")}<span><b>video maker can't make clips yet: ffmpeg isn't installed on this computer.</b> Open a terminal, run <code>winget install Gyan.FFmpeg</code> (Mac: <code>brew install ffmpeg</code>, Linux: <code>sudo apt install ffmpeg</code>), then close video maker and start it again.</span></div>` : "";
+  const toolBar = S.status.no_ffmpeg ? `<div class="vb" role="alert">${ic("warn")}<span><b>clip maker can't make clips yet: ffmpeg isn't installed on this computer.</b> Open a terminal, run <code>winget install Gyan.FFmpeg</code> (Mac: <code>brew install ffmpeg</code>, Linux: <code>sudo apt install ffmpeg</code>), then close clip maker and start it again.</span></div>` : "";
   const aiBar = !toolBar && ((_b = S.status.ai) == null ? void 0 : _b.problem) && (me == null ? void 0 : me.is_admin) && S.view !== "settings" ? `<div class="vb" role="status">${ic("warn")}<span><b>The AI isn't answering.</b> ${esc(S.status.ai.problem)} Until then, clips are picked by loudness.</span><button class="btn sm primary" data-act="go" data-v="settings" data-tab="ai">Открыть настройки ИИ</button></div>` : "";
-  const diskBar = !toolBar && S.status.disk_full && S.view !== "settings" ? `<div class="vb" role="alert">${ic("warn")}<span><b>The drive video maker saves to is almost full, so it can't take new videos.</b> Free up space on it, or move video maker's folder to a bigger drive.</span>${(me == null ? void 0 : me.is_admin) ? `<button class="btn sm primary" data-act="go" data-v="settings" data-tab="storage">Открыть хранилище</button>` : ""}</div>` : "";
+  const diskBar = !toolBar && S.status.disk_full && S.view !== "settings" ? `<div class="vb" role="alert">${ic("warn")}<span><b>The drive clip maker saves to is almost full, so it can't take new videos.</b> Free up space on it, or move clip maker's folder to a bigger drive.</span>${(me == null ? void 0 : me.is_admin) ? `<button class="btn sm primary" data-act="go" data-v="settings" data-tab="storage">Открыть хранилище</button>` : ""}</div>` : "";
   put($("#vbanner"), upBar + (toolBar ? toolBar : diskBar ? diskBar : aiBar ? aiBar : me && me.verified === false ? `<div class="vb" role="status">${ic("warn")}<span>Confirm your email to start clipping. We sent a link to <b>${esc(me.email)}</b>.</span><button class="btn sm" data-act="resendverify">Отправить новую ссылку</button></div>` : kk && kk.ready === false && S.view !== "usage" ? `<div class="vb" role="status">${ic("bolt")}<span>${(me == null ? void 0 : me.is_admin) ? "Добавьте ключ ИИ, чтобы он выбирал моменты для клипов и писал заголовки. Пока ключа нет, моменты выбираются по громкости." : "ИИ пока не настроен на сервере, поэтому моменты для клипов выбираются по громкости."}</span>${(me == null ? void 0 : me.is_admin) && S.view !== "settings" ? `<button class="btn sm primary" data-act="go" data-v="settings" data-tab="ai">${ic("plus")}Добавить ключ ИИ</button>` : ""}</div>` : ""));
   put($("#tpic"), pic);
   $("#tpic").classList.toggle("live", !!(c && (c.live_job || liveOn(c).length)));
@@ -2143,7 +2162,7 @@ async function lookUp(u) {
       try {
         return await api("/api/preview?url=" + encodeURIComponent(u));
       } catch (e2) {
-        throw new Error(e2 instanceof TypeError ? "Couldn't reach video maker to check that link. Check your connection and paste it again." : e2.message);
+        throw new Error(e2 instanceof TypeError ? "Couldn't reach clip maker to check that link. Check your connection and paste it again." : e2.message);
       }
     }
     throw e;
@@ -2680,7 +2699,7 @@ function drawJobs() {
   }
   if (!list.length) {
     root.querySelectorAll("section").forEach((e) => e.remove());
-    if (!$(".empty", root)) root.innerHTML = `<div class="empty"><img src="/brand/video-maker.png" alt=""><b>${cid ? "У этого автора пока нет клипов" : "Видео пока нет"}</b>${cid ? "Start recording their stream, or paste a link to one of their videos above." : "Вставьте ссылку выше, и video maker найдёт лучшие моменты и сделает из них клипы."}</div>`;
+    if (!$(".empty", root)) root.innerHTML = `<div class="empty"><img src="/brand/video-maker.png" alt=""><b>${cid ? "У этого автора пока нет клипов" : "Видео пока нет"}</b>${cid ? "Start recording their stream, or paste a link to one of their videos above." : "Вставьте ссылку выше, и clip maker найдёт лучшие моменты и сделает из них клипы."}</div>`;
     return;
   }
   (_a = $(".empty", root)) == null ? void 0 : _a.remove();
@@ -2882,7 +2901,7 @@ function drawOverview() {
         ${barChart(o.daily || [])}</div>
       ${aiCard()}
     </div>
-    ${steps.length ? `<div class="card"><div class="card-head"><div><h2>Следующие шаги</h2><p class="sub">Завершите настройку video maker</p></div></div>
+    ${steps.length ? `<div class="card"><div class="card-head"><div><h2>Следующие шаги</h2><p class="sub">Завершите настройку clip maker</p></div></div>
       <div class="steps across">${steps.map((x, i) => `<button class="step" data-act="step" data-to="${esc(x[2])}"><span class="n">${i + 1}</span><span><b>${esc(x[0])}</b><span class="d">${esc(x[1])}</span></span>${ic("arrowr")}</button>`).join("")}</div></div>` : ""}
     <div class="card"><div class="card-head"><div><h2>Авторы</h2><p class="sub">Статус и результаты по авторам</p></div></div>
       ${o.creators.length ? `<div class="scroll"><table><tr><th>Автор</th><th>Статус</th><th>Автопубликация</th><th class="num">Клипов сегодня</th><th class="num">Опубликовано сегодня</th><th class="num">Ожидание</th><th class="num">Ошибка</th><th class="num">Просмотры</th><th class="num">Est. $</th></tr>
@@ -3003,7 +3022,7 @@ const setTabs = () => {
     ],
     ["apps", "Подключённые приложения", "plug", "Куда публикуются клипы"],
     ...((_b = S.status.user) == null ? void 0 : _b.is_admin) ? [
-      ["speech", "Модели распознавания речи", "chat", "Языки, которые распознаёт video maker"],
+      ["speech", "Модели распознавания речи", "chat", "Языки, которые распознаёт clip maker"],
       ["storage", "Хранилище", "folder", "Где хранятся видео и клипы"]
     ] : []
   ];
@@ -3028,7 +3047,7 @@ async function drawSettings() {
   try {
     if (tab === "ai") {
       const k = S.ai = await api("/api/ai");
-      body.innerHTML = `<section class="set-sec"><h2>ИИ</h2><p class="help">ИИ помогает video maker выбирать моменты для клипов и писать вступительные фразы, заголовки и субтитры. Используйте свой ключ от одного из этих сервисов. Оплата идёт напрямую сервису. Без ключа клипы выбираются по громкости.</p>
+      body.innerHTML = `<section class="set-sec"><h2>ИИ</h2><p class="help">ИИ помогает clip maker выбирать моменты для клипов и писать вступительные фразы, заголовки и субтитры. Используйте свой ключ от одного из этих сервисов. Оплата идёт напрямую сервису. Без ключа клипы выбираются по громкости.</p>
           <div class="ai-state">${k.ready ? `<span class="pill ok">${ic("check")}Готово</span><span class="sub">${esc(k.label)} · ${esc(k.models[0] || "")}</span>` : `<span class="pill warn">Не настроено</span><span class="sub">Выберите сервис, вставьте ключ и укажите модель.</span>`}</div>
           <div class="ai-form">
             <label class="f">Сервис ИИ<select id="ai_provider">${k.providers.map((x) => `<option value="${esc(x.id)}" ${x.id === k.provider ? "selected" : ""}>${esc(x.id === "custom" ? "Другой сервис (совместимый с OpenAI)" : x.label)}</option>`).join("")}</select></label>
@@ -3042,7 +3061,7 @@ async function drawSettings() {
     }
     if (tab === "speech") {
       const r = await api("/api/speech");
-      body.innerHTML = `<section class="set-sec"><h2>Модели распознавания речи</h2><p class="help">video maker writes down what is said in a video with a speech model that runs on this computer, one per language. English is always here. Add another language to clip videos spoken in it, then choose that language when adding a video, or on a creator's Setup.</p>
+      body.innerHTML = `<section class="set-sec"><h2>Модели распознавания речи</h2><p class="help">clip maker writes down what is said in a video with a speech model that runs on this computer, one per language. English is always here. Add another language to clip videos spoken in it, then choose that language when adding a video, or on a creator's Setup.</p>
         <div class="speech-list">${r.models.map((m) => `<div class="speech-row"><div class="speech-info"><b>${esc(langName(m.lang))}</b><span class="sub">${esc(m.size_mb)} MB · ${esc(m.credit)}</span>
             ${m.state === "downloading" ? `<div class="bar"><i style="width:${m.percent}%"></i></div>` : ""}${m.error && m.state === "missing" ? `<span class="sub" style="color:var(--bad)">Не удалось скачать модель. Проверьте подключение к интернету и повторите попытку.</span>` : ""}</div>
           <div class="row">${m.state === "ready" ? `<span class="pill ok">${ic("check")}Готово</span>${m.default ? "" : `<button class="btn sm ghost" data-act="speechdel" data-v="${esc(m.lang)}">${ic("trash")}Удалить</button>`}` : m.state === "downloading" ? `<span class="pill">Downloading ${esc(m.percent)}%</span>` : `<button class="btn sm" data-act="speechget" data-v="${esc(m.lang)}">${ic("down")}Скачать</button>`}</div></div>`).join("")}</div></section>`;
@@ -3057,7 +3076,7 @@ async function drawSettings() {
     }
     if (tab === "profile") {
       const joined = me.created_at ? new Date(me.created_at * 1e3).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" }) : "";
-      body.innerHTML = `<section class="set-sec"><h2>Профиль</h2><p class="help">Так ваш профиль выглядит в video maker.</p>
+      body.innerHTML = `<section class="set-sec"><h2>Профиль</h2><p class="help">Так ваш профиль выглядит в clip maker.</p>
         <div class="prof">${meAvatar(me).replace('class="avatar me-pic"', 'class="avatar prof-pic"')}<div><b>${esc(me.name)}</b><span>${esc(me.email)}</span></div></div>
         <dl class="kv"><div><dt>Электронная почта</dt><dd>${esc(me.email)} ${me.verified === false ? `<span class="pill warn">Не подтверждена</span>` : `<span class="pill ok">Подтверждена</span>`}</dd></div>
           <div><dt>Способ входа</dt><dd>${me.google ? `Google${me.has_password ? " and password" : ""}` : "Email and password"}</dd></div>
@@ -3071,7 +3090,7 @@ async function drawSettings() {
             <label class="f">${me.has_password ? "Новый пароль" : "Пароль"}<input id="pw_new" type="password" autocomplete="new-password" placeholder="At least 8 characters"></label></div>
           <div class="row" style="margin-top:14px"><button class="btn primary" data-act="pwsave">${me.has_password ? "Change password" : "Set password"}</button>
             ${me.has_password ? `<a class="btn ghost" href="/reset">Забыли пароль?</a>` : ""}</div></section>
-        <section class="set-sec"><h2>Сеансы</h2><p class="help">Выйдите из video maker на этом устройстве. При смене пароля сеансы на остальных устройствах тоже завершатся.</p>
+        <section class="set-sec"><h2>Сеансы</h2><p class="help">Выйдите из clip maker на этом устройстве. При смене пароля сеансы на остальных устройствах тоже завершатся.</p>
           <button class="btn" data-act="logout">${ic("signout")}Выйти</button></section>
         <section class="set-sec"><h2 style="color:var(--bad)">Удалить аккаунт</h2><p class="help">Аккаунт и все его данные будут удалены навсегда: авторы, записи, видео, клипы и история.</p>
           <button class="btn danger" data-act="delaccount">${ic("trash")}Delete my account</button></section>`;
@@ -3080,15 +3099,15 @@ async function drawSettings() {
       const s = S.stor = await api("/api/storage");
       const usedPct = s.total_gb ? Math.min(100, Math.max(1, 100 * (s.total_gb - s.free_gb) / s.total_gb)) : 0;
       const gb = (n) => `${Number(n).toLocaleString(void 0, { maximumFractionDigits: 1 })} GB`;
-      body.innerHTML = `<section class="set-sec"><h2>Хранилище</h2><p class="help">video maker хранит видео, клипы, записи, авторов и настройки в одной папке. Её можно открыть, скопировать или перенести на диск, где больше места.</p>
-          ${s.full ? `<div class="note" style="margin:0 0 14px">${ic("warn")}<span><b>Диск почти заполнен. video maker пока не может принимать новые видео.</b> ${gb(s.free_gb)} free on ${esc(s.drive)}; it needs at least ${gb(s.min_free_gb)}. Free up space, or move the folder to another drive below.</span></div>` : ""}
-          ${s.pending ? `<div class="note" style="margin:0 0 14px">${ic("clock")}<span><b>The folder changes to ${esc(s.pending)} the next time video maker starts.</b> Закройте video maker и запустите заново. <button class="btn sm ghost" data-act="storcancel">Отменить</button></span></div>` : ""}
+      body.innerHTML = `<section class="set-sec"><h2>Хранилище</h2><p class="help">clip maker хранит видео, клипы, записи, авторов и настройки в одной папке. Её можно открыть, скопировать или перенести на диск, где больше места.</p>
+          ${s.full ? `<div class="note" style="margin:0 0 14px">${ic("warn")}<span><b>Диск почти заполнен. clip maker пока не может принимать новые видео.</b> ${gb(s.free_gb)} free on ${esc(s.drive)}; it needs at least ${gb(s.min_free_gb)}. Free up space, or move the folder to another drive below.</span></div>` : ""}
+          ${s.pending ? `<div class="note" style="margin:0 0 14px">${ic("clock")}<span><b>The folder changes to ${esc(s.pending)} the next time clip maker starts.</b> Закройте clip maker и запустите заново. <button class="btn sm ghost" data-act="storcancel">Отменить</button></span></div>` : ""}
           <div class="stor-path"><code>${esc(s.path)}</code>${s.local ? `<button class="btn" data-act="storopen">${ic("folder")}Open folder</button>` : ""}</div>
           <div class="stor-bar ${s.full ? "low" : ""}" role="img" aria-label="${Math.round(usedPct)}% of the drive is used"><i style="width:${usedPct}%"></i></div>
-          <div class="stor-nums"><span>Текущая папка video maker <b>${gb(s.used_gb)}</b></span><span><b>${gb(s.free_gb)}</b> free of ${gb(s.total_gb)} on ${esc(s.drive)}</span></div>
-          ${s.fixed ? `<p class="sub" style="margin-top:16px">Папка задана переменной PEAKCUT_DATA в файле .env. Измените её там или удалите строку, чтобы выбрать папку здесь.</p>` : S.storOpen ? `<div class="stor-change"><label class="f">Новая папка<span class="with"><input id="stor_new" placeholder="For example D:\\video maker" spellcheck="false" value="${esc(S.storNew || "")}">${s.local ? `<button class="btn" type="button" data-act="storpick">Обзор</button>` : ""}</span></label>
+          <div class="stor-nums"><span>Текущая папка clip maker <b>${gb(s.used_gb)}</b></span><span><b>${gb(s.free_gb)}</b> free of ${gb(s.total_gb)} on ${esc(s.drive)}</span></div>
+          ${s.fixed ? `<p class="sub" style="margin-top:16px">Папка задана переменной PEAKCUT_DATA в файле .env. Измените её там или удалите строку, чтобы выбрать папку здесь.</p>` : S.storOpen ? `<div class="stor-change"><label class="f">Новая папка<span class="with"><input id="stor_new" placeholder="For example D:\\clip maker" spellcheck="false" value="${esc(S.storNew || "")}">${s.local ? `<button class="btn" type="button" data-act="storpick">Обзор</button>` : ""}</span></label>
                 <label class="ck"><input type="checkbox" id="stor_move" checked>Перенести туда и всё содержимое текущей папки</label>
-                <p class="sub">Изменение вступит в силу при следующем запуске video maker. Во время обработки видео файлы не перемещаются.</p>
+                <p class="sub">Изменение вступит в силу при следующем запуске clip maker. Во время обработки видео файлы не перемещаются.</p>
                 <div class="row"><button class="btn primary" data-act="storsave">Использовать эту папку</button><button class="btn ghost" data-act="storchange">Отмена</button></div></div>` : `<div class="row" style="margin-top:16px"><button class="btn" data-act="storchange">Сменить папку</button></div>`}</section>`;
     }
     if (tab === "apps") {
@@ -3153,7 +3172,7 @@ async function drawSettings() {
         return `<div class="appcard"><span class="applogo" style="background:${bg}">${logo}</span>
           <div class="apptx"><b>${name}</b><span>${desc}</span>${listOf(accs)}</div><div class="appact">${act}</div>${panel}</div>`;
       };
-      body.innerHTML = `<section class="set-sec"><h2>Подключённые приложения</h2><p class="help">Подключите аккаунты для публикации клипов. Если платформа настроена, нажмите «Войти через …» и подтвердите доступ на её сайте. video maker не получает ваши пароли. Затем укажите аккаунты для публикации в настройках каждого автора.</p>
+      body.innerHTML = `<section class="set-sec"><h2>Подключённые приложения</h2><p class="help">Подключите аккаунты для публикации клипов. Если платформа настроена, нажмите «Войти через …» и подтвердите доступ на её сайте. clip maker не получает ваши пароли. Затем укажите аккаунты для публикации в настройках каждого автора.</p>
         <div class="apps">
           ${card("youtube", "YouTube", yt, "#FF0000", "Публикуйте клипы на своём канале в формате Shorts.")}
           ${card("instagram", "Instagram", ig, "linear-gradient(45deg,#F58529,#DD2A7B,#8134AF)", "Публикуйте клипы в формате Reels. Нужен аккаунт автора или компании.")}
@@ -3176,7 +3195,7 @@ async function ytCookiesCard(logo) {
         <li>Paste the whole file below and save. Then close that private window without signing out.</li></ol>
       <label class="f">cookies.txt<textarea id="ytc" rows="6" spellcheck="false" autocomplete="off" placeholder="# Netscape HTTP Cookie File"></textarea></label>
       <div class="row"><button class="btn primary" data-act="ytcookies">Сохранить</button><button class="btn ghost" data-act="appsetup" data-p="">Закрыть</button></div></div>` : "";
-  return `<section class="set-sec"><h2>Ссылки YouTube</h2><p class="help">Нужно только если video maker не может скачать видео или трансляцию по ссылке YouTube.</p>
+  return `<section class="set-sec"><h2>Ссылки YouTube</h2><p class="help">Нужно только если clip maker не может скачать видео или трансляцию по ссылке YouTube.</p>
     <div class="apps"><div class="appcard"><span class="applogo" style="background:#FF0000">${logo}</span>
     <div class="apptx"><b>Файлы cookie YouTube</b><span>${st.saved ? `Saved ${new Date(st.updated * 1e3).toLocaleString("ru-RU")}. Used for every YouTube link.` : "Нет сохранённых файлов cookie."}</span></div>
     <div class="appact">${act}</div>${panel}</div></div></section>`;
@@ -4059,7 +4078,7 @@ document.addEventListener("click", async (e) => {
     if (a === "storsave") {
       const s = await send("/api/storage", { path: $("#stor_new").value, move: $("#stor_move").checked }, "PUT");
       S.storOpen = false;
-      toast("Saved. Close video maker and start it again to switch to the new folder.", "ok");
+      toast("Saved. Close clip maker and start it again to switch to the new folder.", "ok");
       return drawSettings();
     }
     if (a === "storcancel") {

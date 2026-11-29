@@ -19,7 +19,7 @@ function Expand-VideoMakerZip([string]$Archive, [string]$Parent) {
     $archiveFile = [IO.Compression.ZipFile]::OpenRead($Archive)
     try {
         $candidates = @($archiveFile.Entries | Where-Object { $_.FullName -match '^[^/:]+/studio/server\.py$' })
-        if ($candidates.Count -ne 1) { throw 'В выбранном ZIP нет папки приложения video maker.' }
+        if ($candidates.Count -ne 1) { throw 'В выбранном ZIP нет папки приложения clip maker.' }
         $prefix = $candidates[0].FullName.Split('/')[0] + '/'
         foreach ($file in 'Start-video-maker.cmd','requirements.txt','web/index.html') {
             if (!$archiveFile.GetEntry($prefix+$file)) { throw "Архив неполный: нет $file." }
@@ -53,11 +53,11 @@ function Expand-VideoMakerZip([string]$Archive, [string]$Parent) {
 function Select-VideoMakerZip {
     Add-Type -AssemblyName System.Windows.Forms
     $message = 'Похоже, лаунчер открыт прямо из ZIP. Выберите скачанный ZIP, затем папку для установки. Существующие файлы не будут перезаписаны.'
-    $answer = [Windows.Forms.MessageBox]::Show($message,'Распаковка video maker',
+    $answer = [Windows.Forms.MessageBox]::Show($message,'Распаковка clip maker',
         [Windows.Forms.MessageBoxButtons]::OKCancel,[Windows.Forms.MessageBoxIcon]::Information)
     if ($answer -ne [Windows.Forms.DialogResult]::OK) { return }
     $pick = [Windows.Forms.OpenFileDialog]::new()
-    $pick.Title = 'Выберите скачанный ZIP с video maker'
+    $pick.Title = 'Выберите скачанный ZIP с clip maker'
     $pick.Filter = 'ZIP-архивы (*.zip)|*.zip'
     $pick.InitialDirectory = Join-Path $env:USERPROFILE 'Downloads'
     try {
@@ -234,7 +234,7 @@ function Get-PeakCutStatus {
         try {
             $reader = [IO.StreamReader]::new($r.GetResponseStream())
             try { $content = $reader.ReadToEnd() } finally { $reader.Dispose() }
-            if ([int]$r.StatusCode -eq 200 -and $content -match '<title>\s*(?:PeakCut|video maker)') {
+            if ([int]$r.StatusCode -eq 200 -and $content -match '<title>\s*(?:PeakCut|video maker|clip maker)') {
                 if ($content -match '<meta name="video-maker-build" content="compatible-startup">') { return 'ready' }
                 return 'legacy'
             }
@@ -258,15 +258,15 @@ try {
     }
     $state = Get-PeakCutStatus
     if ($state -eq 'legacy') {
-        if ($check) { throw 'An older video maker server is running on port 8765. Run the new launcher without --check to replace it.' }
+        if ($check) { throw 'An older clip maker server is running on port 8765. Run the new launcher without --check to replace it.' }
         $listeners = @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)
         $ids = @($listeners.OwningProcess | Select-Object -Unique)
         if ($ids.Count -ne 1) { throw 'Could not identify the old server on port 8765.' }
         $legacy = Get-CimInstance Win32_Process -Filter "ProcessId=$($ids[0])"
         if (!$legacy -or $legacy.Name -ne 'python.exe' -or $legacy.CommandLine -notmatch '\s-m\s+studio\.server\s*$') {
-            throw 'Close the old video maker server manually, then retry.'
+            throw 'Close the old clip maker server manually, then retry.'
         }
-        Write-Host 'An older video maker server is running. Finish any active jobs before restarting.'
+        Write-Host 'An older clip maker server is running. Finish any active jobs before restarting.'
         if ((Read-Host 'Type YES to restart with the updated version').Trim() -ne 'YES') { return }
         $still = Get-CimInstance Win32_Process -Filter "ProcessId=$($ids[0])"
         if (!$still -or $still.CreationDate -ne $legacy.CreationDate) { throw 'Server changed while waiting. Try again.' }
@@ -355,10 +355,10 @@ try {
             Start-Sleep -Milliseconds 400
             $state = Get-PeakCutStatus
         } while ($state -eq 'offline' -and -not $p.HasExited -and [DateTime]::UtcNow -lt $deadline)
-        if ($state -ne 'ready') { throw "video maker did not start. See $stderr" }
-        Write-Host 'video maker server started.'
+        if ($state -ne 'ready') { throw "clip maker did not start. See $stderr" }
+        Write-Host 'clip maker server started.'
     } else {
-        Write-Host 'video maker server was already running.'
+        Write-Host 'clip maker server was already running.'
     }
     Write-Host $url
     if (-not $check) { Start-Process $url }

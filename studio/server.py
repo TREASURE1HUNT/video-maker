@@ -1253,8 +1253,10 @@ def send_feedback(request: Request, body: dict = Body(...)):
     u = _me(request)
     try:
         auth.throttle("feedback:" + u.id, 10, 3600)
-        return feedback.submit(u.id, str(body.get("kind", "")), str(body.get("message", "")),
-                               str(body.get("page", "")), str(body.get("context", "")))
+        kind = str(body.get("kind", ""))
+        message = str(body.get("message", ""))
+        result = feedback.submit(u.id, kind, message, str(body.get("page", "")), str(body.get("context", "")))
+        return {**result, "telegram": feedback.forward_telegram(result["id"], kind, message)}
     except auth.AuthError:
         raise HTTPException(429, "You've sent a lot of messages in the last hour. Try again a bit later.")
     except feedback.Refused as e:

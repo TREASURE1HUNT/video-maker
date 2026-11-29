@@ -1,9 +1,11 @@
 """Bug reports, feature ideas and other messages from users, read by admins in the admin dashboard."""
+import re
 import time
+import httpx
 
 import sqlalchemy as sa
 
-from . import db, notices
+from . import config, db, notices
 
 KINDS = {"bug": "Bug report", "idea": "Feature idea", "other": "Message"}
 STATUSES = ("new", "seen", "done")
@@ -31,6 +33,27 @@ def submit(uid: str, kind: str, message: str, page: str = "", context: str = "")
         for a in admins:
             notices.add(a, "feedback", f"New {KINDS[kind].lower()} from {who}", message[:140], "/admin/feedback", conn=c)
     return {"id": fid}
+
+
+def forward_telegram(fid: int, kind: str, message: str) -> str:
+    """Forward the submitted description only; never send internal context or user details."""
+    token = config.env("CLIP_MAKER_FEEDBACK_BOT_TOKEN", "").strip()
+    chat = config.env("CLIP_MAKER_FEEDBACK_CHAT_ID", "").strip()
+    if not token or not chat:
+        return "not_configured"
+    if not re.fullmatch(r"\d{5,}:[\w-]{20,}", token) or not re.fullmatch(r"-?\d+|@[A-Za-z0-9_]{5,}", chat):
+        return "failed"
+    text = re.sub(r"\b(?:\d{5,}:[\w-]{20,}|dahl_[\w-]{12,}|sk-[\w-]{12,})\b", "[скрыто]", message)
+    try:
+        response = httpx.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat, "text": f"clip maker · обращение №{fid}\n\n{text[:3750]}",
+                  "link_preview_options": {"is_disabled": True}},
+            timeout=8, follow_redirects=False,
+        )
+        return "sent" if response.is_success and response.json().get("ok") is True else "failed"
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return "failed"
 
 
 def listing(status: str = "") -> dict:
