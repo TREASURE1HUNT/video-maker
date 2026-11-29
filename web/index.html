@@ -2450,7 +2450,11 @@ async function makeClips() {
     l.sending = true;
     drawAtt();
     try {
-      await send("/api/jobs", { url: l.url, options: await itemOptions(l, opts2), creator: who });
+      if (l.info && l.info.is_live && /^https?:\/\/(?:[^/]+\.)?(?:twitch\.tv|youtube\.com|youtu\.be)\//i.test(l.url)) {
+        await send("/api/live/start", {url:l.url, creator:who, layout:opts2.layout});
+      } else {
+        await send("/api/jobs", { url: l.url, options: await itemOptions(l, opts2), creator: who });
+      }
       l.state = "done";
       started++;
     } catch (e) {
@@ -2558,6 +2562,7 @@ function jobHtml(j) {
   var _a, _b, _c;
   if (j.status === "live") return liveHtml(j);
   const busy = j.status === "queued" || j.status === "running";
+  const liveRequired = j.source.url && (j.live_required || /this link is a live stream/i.test(j.error || ""));
   const who = !creatorId() && j.creator ? (_a = S.creators.find((c) => c.id === j.creator)) == null ? void 0 : _a.name : "";
   const meta = [
     who,
@@ -2575,8 +2580,8 @@ function jobHtml(j) {
         <label class="selck" title="Select this video and its clips"><input type="checkbox" data-sel="j:${j.id}" ${sel().has("j:" + j.id) ? "checked" : ""} aria-label="Select this video"></label>`}</div></div>
     ${busy ? `<div class="bar"><i style="width:${Math.round(j.progress * 100)}%"></i></div><p class="sub">${esc(j.stage)} · ${Math.round(j.progress * 100)}%</p>` : ""}
     ${j.status === "done" && !j.clips.length ? `<p class="sub">${esc(j.stage)}</p>` : ""}
-    ${j.kind === "video" && j.status === "error" && !j.clips.length ? `<div class="row"><button class="btn sm" type="button" data-act="retryjob" data-j="${esc(j.id)}">Повторить нарезку</button></div>` : ""}
-    ${j.error ? `<div class="err">${esc(j.error)}${/Нет связи с сервисом ИИ/i.test(j.error) ? ` <a class="lnk" href="/app/settings/ai">Настройки ИИ</a>` : ""}<button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source.name || "") + " | " + j.error)}">Пожаловаться</button></div>` : ""}${((_c = j.ai) == null ? void 0 : _c.note) ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}
+    ${j.kind === "video" && j.status === "error" && !j.clips.length ? `<div class="row"><button class="btn sm" type="button" data-act="${liveRequired ? "retrylive" : "retryjob"}" data-j="${esc(j.id)}">${liveRequired ? "Нарезать эфир" : "Повторить нарезку"}</button></div>` : ""}
+    ${j.error ? `<div class="err">${esc(liveRequired ? "Это прямой эфир. Начните запись, чтобы нарезать клипы во время трансляции." : j.error)}${/Нет связи с сервисом ИИ/i.test(j.error) ? ` <a class="lnk" href="/app/settings/ai">Настройки ИИ</a>` : ""}<button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source.name || "") + " | " + j.error)}">Пожаловаться</button></div>` : ""}${((_c = j.ai) == null ? void 0 : _c.note) ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}
     ${j.clips.length ? `<div class="grid">${j.clips.map((c) => clipHtml(j, c)).join("")}</div>` : ""}`;
 }
 const sel = () => S.sel = S.sel || /* @__PURE__ */ new Set();
@@ -3845,6 +3850,19 @@ document.addEventListener("click", async (e) => {
       if (!typed) return;
       await send("/api/account/delete", { confirm: typed });
       location.href = "/";
+      return;
+    }
+    if (a === "retrylive") {
+      const j = jobOf(d.j);
+      if (!j || !j.source.url) return;
+      b.disabled = true;
+      try {
+        await send("/api/live/start", {url:j.source.url, creator:j.creator, layout:j.options && j.options.layout});
+        toast("Запись эфира началась.", "ok");
+        await tick();
+      } finally {
+        b.disabled = false;
+      }
       return;
     }
     if (a === "retryjob") {
