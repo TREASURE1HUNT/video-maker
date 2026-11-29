@@ -53,7 +53,11 @@ try {
             throw 'Port 8765 is not owned by this installation. Update skipped.'
         }
         Write-Host 'Finish any active jobs before restarting. Type YES to update and restart.'
-        if ((Read-Host) -cne 'YES') { Write-Host 'Update cancelled.'; exit 0 }
+        $answer = (Read-Host 'YES / no').Trim()
+        if ($answer -notin @('yes','да','y')) {
+            Write-Host 'Update cancelled. No files changed. Run the updater and enter YES to apply it.'
+            exit 0
+        }
         $still = Get-CimInstance Win32_Process -Filter "ProcessId=$($ids[0])"
         if (!$still -or $still.CreationDate -ne $server.CreationDate) { throw 'Server changed while waiting. Run the updater again.' }
         Stop-Process -Id $ids[0]
@@ -64,7 +68,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'The launcher reported a startup error.' }
     $after = & $git.Source -C $checkout rev-parse HEAD
     if ($LASTEXITCODE -ne 0 -or $after -eq $head) { throw 'The launcher did not apply the update.' }
-    Write-Host "Updated to $after. Open http://127.0.0.1:8765/app"
+    $url = 'http://127.0.0.1:8765/app'
+    $response = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 10
+    if ($response.StatusCode -ne 200) { throw 'The updated app did not return HTTP 200.' }
+    Write-Host "Updated to $after (HTTP 200). Opening $url"
+    & $launcher
+    if ($LASTEXITCODE -ne 0) { throw "The app was updated, but the browser did not open. Open $url manually." }
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
