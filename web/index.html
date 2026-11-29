@@ -3356,6 +3356,7 @@ function drawClipDlg(full) {
         <div class="job-head" style="margin:0"><div><span class="badge ${scoreCls(c.score)}" style="position:static">${c.judges ? "Words " + c.judges.words + (c.judges.reaction ? " · Reaction " + c.judges.reaction : "") : c.score ? "Score " + c.score : "Clipped by hand"}</span>
           <p class="sub" style="margin-top:8px">${esc(c.reason || "")}</p></div><button class="btn icon ghost" data-act="closedlg" aria-label="Закрыть">${ic("x")}</button></div>
         <h3>На видео</h3>
+        ${c.layout === "gameplay" && c.layout_used === "crop" ? `<p class="sub">Веб-камера в этом отрывке не распознана. Клип собран без неё.</p>` : ""}
         <label class="f">Крупный текст<input data-f="hook" value="${esc(c.hook)}"></label>
         <label class="sw"><input type="checkbox" data-f="captions" data-caption-toggle ${c.captions === false ? "" : "checked"}>Создать субтитры</label>
         <div class="two"><label class="f">Стиль субтитров<select data-f="style" data-caption-style ${c.captions === false ? "disabled" : ""}>${opts(S.status.styles, c.style)}</select></label>
@@ -3936,7 +3937,7 @@ document.addEventListener("click", async (e) => {
       b.textContent = "Проверяем эфир…";
       try {
         const cid = targetCreator();
-        await send("/api/live/start", {url, creator:cid});
+        await send("/api/live/start", {url, creator:cid, layout:$("#o_layout").value});
         await tick();
         go(cid ? "c:" + cid : "library", "clips");
         toast("Запись эфира началась. Кнопки последних 30 и 60 секунд станут доступны по мере заполнения буфера.", "ok");

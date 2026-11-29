@@ -1418,7 +1418,10 @@ def start_live_link(body: dict = Body(...)):
              "lang": "ru"}
     try:
         with _create_lock:
-            return jobs.public(live.start_session(c, url, {"topic_auto": True}))
+            options = {"topic_auto": True}
+            if body.get("layout"):
+                options["layout"] = body["layout"]
+            return jobs.public(live.start_session(c, url, options))
     except ValueError as e:
         raise HTTPException(400, str(e))
 

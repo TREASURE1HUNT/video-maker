@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import alerts, auth, brain, config, creators, ctx, facecam, games, hashtags, jobs, load, media, transcribe, usage
+from . import alerts, auth, brain, config, creators, ctx, games, hashtags, jobs, load, media, transcribe, usage
 
 # ":username!user@host PRIVMSG #channel :the message"
 _NICK = re.compile(r"(?m)^:([A-Za-z0-9_]{2,25})!")
@@ -162,8 +162,6 @@ class Session:
         self.spikes = 0
         self.stalled = 0              # times the picture stopped while the sound went on, and the recorder restarted
         self.game = ""                # which game this stream is, when it can be told
-        self.facecam_box = None       # where the webcam is, found once the first clip is made
-        self.facecam_checked = False  # the look is made once, even when it finds nothing
         self.ai_busy = 0.0            # when the AI check now running was started, 0 when none is
 
     def _ask_ai(self, window=None, why=None):
@@ -185,22 +183,6 @@ class Session:
                 self.ai_busy = 0.0
         self.ai_busy = now
         threading.Thread(target=ctx.bind(work), daemon=True, name="ai_check").start()
-
-    def _find_facecam(self, src):
-        """Where the webcam is in the stream, once. Only a sure answer is used.
-
-        One frame goes to the AI as well, and whatever it says is measured again on the
-        picture. A stream where the webcam is a square picture along the right edge, or
-        one where there is no webcam at all and the game has panels of its own, is told
-        apart from a real camera by what moves: a person sits still, the game does not."""
-        try:
-            box = facecam.detect(src, ask=brain.look_for_facecam)
-        except Exception:  # noqa: BLE001 - a missing facecam is not a failure
-            return None
-        if not box or box.get("conf") != "high":
-            return None
-        self.job["facecam"] = [box["x"], box["y"], box["w"], box["h"]]
-        return self.job["facecam"]
 
     # ---------------------------------------------------------------- the game this stream is
     def _game(self):
@@ -688,14 +670,6 @@ class Session:
             return
         finally:
             lst.unlink(missing_ok=True)
-        # Only the gameplay layout uses a webcam, and only once the clip's own file is written: the
-        # webcam is looked for in it, once per stream.
-        if clip.get("layout") == "gameplay":
-            if not self.facecam_checked:
-                self.facecam_box = self._find_facecam(src)
-                self.facecam_checked = True
-            if self.facecam_box:
-                clip["facecam"] = self.facecam_box
         dur = segs[-1][2] - segs[0][1]
         offset = self._align(src, segs[0][1] + self.clock_fix, dur)
         self.clock_fix = offset - segs[0][1]  # the two clocks drift ~4 s an hour; start the next clip from here
@@ -929,7 +903,7 @@ def start_session(creator: dict, url=None, options=None) -> dict:
                       creator=creator["id"], kind="live")
     job.update(status="live", stage="Connecting to the stream", lang=lang)
     jobs.save(job)
-    Session(job, creator).start()
+    Session(job, {**creator, "layout": job["options"]["layout"]}).start()
     return job
 
 

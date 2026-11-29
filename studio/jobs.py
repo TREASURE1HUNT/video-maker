@@ -523,6 +523,19 @@ def render_one(job, clip, words):
             clip["end"] = min(clip["end"], job["duration"])
         clip.update(clip_labels(job, clip, words))
         local = dict(clip, start=clip["start"] - off, end=clip["end"] - off, hook=roman.to_roman(clip.get("hook") or ""))
+        if clip.get("layout") == "gameplay":
+            # Long videos may only have a downloaded fragment. Inspect the actual source used by this render.
+            local.pop("facecam", None)
+            clip.pop("facecam", None)
+            try:
+                start = max(0.0, local["start"])
+                end = min(local["end"], start + 24)
+                box = facecam.detect(src, ask=lambda jpeg: brain.look_for_facecam(jpeg, timeout=12),
+                                     start=start, end=end) if end > start else None
+                if box and box.get("conf") == "high":
+                    local["facecam"] = clip["facecam"] = [box[k] for k in ("x", "y", "w", "h")]
+            except Exception:
+                pass
         opts = job.get("options", {})
         ad_id = opts.get("ad_id", "")
         if re.fullmatch(r"[0-9a-f]{32}", ad_id):
@@ -722,26 +735,6 @@ def _covers(words: list, start: float, end: float) -> bool:
     return len(inside) >= 25 * minutes and inside[-1]["s"] >= start + 0.85 * (end - start)
 
 
-def _facecam(job) -> list | None:
-    """Where the webcam is in the source: once for the whole video, for every clip of it.
-
-    Only a sure answer is used. A box that is a scoreboard drawn over the game would
-    put a picture of a scoreboard in the corner of the clip. One frame is also shown to
-    the AI, which tells a person from a game character better than any measurement can;
-    what it says is measured again on the picture, so it cannot do any harm."""
-    path = job.get("source_path")
-    if not path or not Path(path).is_file():
-        return None
-    try:
-        box = facecam.detect(path, ask=brain.look_for_facecam)
-    except Exception:  # noqa: BLE001 - a missing facecam is not a failure
-        return None
-    if not box or box.get("conf") != "high":
-        return None
-    job["facecam"] = [box["x"], box["y"], box["w"], box["h"]]
-    return job["facecam"]
-
-
 def _run_job(job):
     import math
     from concurrent.futures import ThreadPoolExecutor
@@ -762,7 +755,6 @@ def _run_job(job):
         job["game"] = game
     t0 = time.time()
     notes = []
-    face = False       # where the webcam is in the source, found once; False means not looked for yet
     usage.set_context(job["creator"], job["title"] or src.get("name"))
     resuming = bool(job.pop("resume", False)) and (d / "words.json").is_file()
     if resuming:   # after a restart: keep the transcript parts, clips and AI answers already made, and carry on
@@ -987,12 +979,6 @@ def _run_job(job):
             if o.get("description_text"):  # ...and their own description, exactly as written
                 c["description"], c["fixed_description"] = o["description_text"], True
             c.update(clip_labels(job, c, words))
-            # Only the gameplay layout uses a webcam, so it is only looked for then, and only once: a
-            # stream with no webcam is not looked for again on every clip of it.
-            if o["layout"] == "gameplay" and face is False:
-                face = _facecam(job)
-            if face:
-                c["facecam"] = face
             job["clips"].append(c)
             futures.append((renders.submit(ctx.bind(make), c, list(words)), c))
         job["ai"] = {"model": model, "tokens": tokens, "note": "", "log": notes[-5:]}
