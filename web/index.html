@@ -59,7 +59,7 @@ svg{width:18px;height:18px;flex:none;fill:currentColor}
 .app{display:grid;grid-template-columns:240px minmax(0,1fr);height:100vh}
 .side{background:var(--frame);color:var(--frame-text);display:flex;flex-direction:column;height:100vh;padding:14px 10px 12px;min-width:0}
 .side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 4px 22px 6px}
-.side-head .logo{height:36px;width:auto;display:block}
+.side-head .logo{height:36px;display:flex;align-items:center;gap:7px;color:var(--frame-text);font-weight:700;font-size:18px;white-space:nowrap}.side-head .logo img{width:33px;height:33px;object-fit:contain}
 .side-head .mark{display:none;width:34px;height:34px}
 .icon-btn{width:36px;height:36px;display:grid;place-items:center;border-radius:var(--r);border:0;background:transparent;color:var(--dim);cursor:pointer;flex:none}
 .side .icon-btn{color:var(--frame-dim)}
@@ -761,13 +761,13 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 .side .icon-btn:hover{background:var(--frame-2);color:var(--frame-text)}
 .chip:hover{background:var(--muted);color:var(--text)}
 .chip.on:hover,.pick.open .chip:hover{background:#FFE2CC;color:var(--brand-ink)}
-.step:hover{background:#F1EBE6}
+.step:hover,.step:focus-visible{background:var(--line);color:var(--text)}
 .tabbtn:hover{color:var(--surface-ink);background:var(--muted)}
 label.ck:hover{border-color:#D4CAC3}
 .clip:hover{border-color:var(--line-2)}
 .shot:hover .veil span{background:#FF9A4C}
 a.lnk:hover{color:var(--brand-deep)}
-tr:hover>td{background:#FCFAF8}
+tr:hover>td,tr:focus-within>td{background:var(--muted)}
 .ai-card:hover{background:#352a24}
 .ai-card.on{border-color:rgba(255,139,51,.5)}
 .app.mini .ai-card:hover{background:var(--frame-2)}
@@ -781,7 +781,7 @@ dialog[open]{animation:fadein .16s ease}
   .side{position:fixed;inset:0 auto 0 0;width:280px;z-index:30;transform:translateX(-100%);transition:transform .2s ease}
   .app.open .side{transform:none}
   .app.open .scrim{display:block;position:fixed;inset:0;background:rgba(30,22,18,.5);z-index:25}
-  .app.mini .side-head .logo{display:block}.app.mini .side-head .mark{display:none}
+  .app.mini .side-head .logo{display:flex}.app.mini .side-head .mark{display:none}
   .app.mini .label,.app.mini .count,.app.mini .nav h4{display:revert}.app.mini .ai-card .ai-tx,.app.mini .me .who{display:flex}.app.mini .ai-card .ai-n{display:inline}.app.mini .me{flex-direction:row;padding:10px 4px 0 8px}.app.mini .ai-card{justify-content:flex-start;padding:12px;background:var(--frame-2)}
   .side-head .collapse{display:none}
   main{margin:0;border-radius:0;height:100vh}
@@ -889,6 +889,15 @@ dialog[open]{animation:fadein .16s ease}
 :root[data-theme="dark"]{--surface-ink:var(--text)}
 [data-theme="dark"] input::placeholder,[data-theme="dark"] textarea::placeholder{color:var(--dim);opacity:1}
 [data-theme="dark"] :is(.tr-x,.badge:not(.s-hi,.s-mid)){background:var(--muted);color:var(--text)}
+[data-theme="dark"] .making{background-image:linear-gradient(110deg,var(--bg) 30%,var(--line) 50%,var(--bg) 70%);color:var(--dim)}
+[data-theme="dark"] .btn.danger:hover{background:var(--bad-soft);color:var(--bad)}
+[data-theme="dark"] :is(.btn,label.ck):hover{border-color:var(--line-2)}
+[data-theme="dark"] .btn.primary:hover{border-color:#ff9a4c}
+[data-theme="dark"] .step .n{background:var(--bg);color:var(--text)}
+[data-theme="dark"] .range label:focus-within{border-color:var(--brand)}
+#updateNotice{width:min(430px,calc(100vw - 30px));margin:auto}
+#updateNotice::backdrop{background:rgba(0,0,0,.42)}
+.update-notice-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 /* Hallmark: per-video routing workspace, using the existing clip maker tokens.
    Unslop: the video identity and destination lead; upload and consent controls stay quiet. */
 html,body{overflow-x:clip}
@@ -924,7 +933,7 @@ html,body{overflow-x:clip}
 <body>
 <div class="app" id="app">
   <aside class="side" aria-label="Боковая панель">
-    <div class="side-head"><img class="logo" src="/brand/video-maker-light.svg" alt="clip maker"><img class="mark" src="/brand/video-maker.png" alt="clip maker">
+    <div class="side-head"><span class="logo"><img src="/brand/video-maker.png?v=clip-maker-2" alt=""><span>clip maker</span></span><img class="mark" src="/brand/video-maker.png" alt="clip maker">
       <button class="icon-btn collapse" data-act="collapse" id="collapseBtn" aria-label="Свернуть боковую панель"></button></div>
     <nav class="nav" id="nav" aria-label="Главная навигация"></nav>
     <div class="side-foot" id="foot"></div>
@@ -947,6 +956,7 @@ html,body{overflow-x:clip}
 <dialog id="clipdlg"></dialog>
 <dialog id="bulkpostdlg" aria-labelledby="bulkposttitle"></dialog>
 <dialog id="formdlg"></dialog>
+<dialog id="updateNotice" aria-labelledby="updateNoticeTitle"></dialog>
 <input type="file" id="file" accept="video/*" multiple hidden>
 <div id="toasts" role="status" aria-live="polite"></div>
 <div class="pop" id="bellpop" role="dialog" aria-label="Уведомления" hidden></div>
@@ -1676,16 +1686,45 @@ function openFeedback(kind = "bug", context = "") {
   };
   dlg.showModal();
 }
-let announcedUpdate = "";
-function announceUpdate() {
-  const up = S.status.update;
-  if (!up || announcedUpdate === up.latest) return;
-  announcedUpdate = up.latest;
+let announcedUpdate = "", closedUpdate = "";
+const updatePendingKey = "clipMakerUpdatePending";
+function announceUpdateResult() {
   try {
-    if (localStorage.getItem("video_maker_update_toast") === up.latest) return;
-    localStorage.setItem("video_maker_update_toast", up.latest);
+    const pending = JSON.parse(sessionStorage.getItem(updatePendingKey) || "null");
+    const build = S.status.build;
+    if (!pending || !build || build === pending.from) return;
+    sessionStorage.removeItem(updatePendingKey);
+    toast("Приложение успешно обновилось до версии " + build + ".", "ok");
   } catch {}
-  toast("Доступно обновление clip maker: " + up.latest, "ok");
+}
+function announceUpdate() {
+  announceUpdateResult();
+  const up = S.status.update, d = $("#updateNotice");
+  if (!up || announcedUpdate === up.latest || closedUpdate === up.latest || updatingApp || d.open) return;
+  if ([...document.querySelectorAll("dialog[open]")].length) return;
+  try { if (localStorage.getItem("clip_maker_center_update") === up.latest) return; } catch {}
+  announcedUpdate = up.latest;
+  d.innerHTML = `<form method="dialog" class="dlg upd">
+    <div class="update-notice-head"><h2 id="updateNoticeTitle">Обнови приложение мудак</h2>
+      <button class="btn sm icon ghost" value="later" title="Закрыть" aria-label="Закрыть">${ic("x")}</button></div>
+    <p class="help">Доступна версия <b>${esc(up.latest)}</b>. Настройки и клипы останутся в хранилище.</p>
+    <div class="dlg-foot"><button class="btn" value="later">Позже</button>
+      <button class="btn primary" value="install">${S.status.in_app_update ? "Обновить" : "Как обновить"}</button></div></form>`;
+  d.returnValue = "later";
+  const remember = () => {
+    closedUpdate = up.latest;
+    try { localStorage.setItem("clip_maker_center_update", up.latest); } catch {}
+  };
+  d.querySelector("form").addEventListener("submit", remember, {once:true});
+  d.oncancel = remember;
+  d.onclose = () => {
+    remember();
+    if (d.returnValue === "install") {
+      if (S.status.in_app_update) installAppUpdate().catch(e => toast(e.message, "bad"));
+      else updateHow();
+    }
+  };
+  d.showModal();
 }
 let updatingApp = false;
 async function installAppUpdate() {
@@ -1704,6 +1743,7 @@ async function installAppUpdate() {
       if (result.state !== "running") throw new Error("Обновление не запустилось. Проверьте .venv/clip-maker-update.log в папке приложения.");
       toast("Проверяем обновление. Не закрывайте вкладку.", "ok");
       const instance = result.instance;
+      try { sessionStorage.setItem(updatePendingKey, JSON.stringify({from: result.build || S.status.build || ""})); } catch {}
       const deadline = Date.now() + 300000;
       while (Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 1500));
@@ -1714,8 +1754,8 @@ async function installAppUpdate() {
           next = await resp.json();
         } catch { continue; } // the server is restarting
         if (next.instance !== instance) { location.reload(); return; }
-        if (next.state === "done") { toast("Установлена актуальная версия.", "ok"); return; }
-        if (next.state === "failed") throw new Error("Не удалось обновиться. Подробности: .venv/clip-maker-update.log.");
+        if (next.state === "done") { try { sessionStorage.removeItem(updatePendingKey); } catch {} toast("Установлена актуальная версия" + (next.build ? " " + next.build : "") + ".", "ok"); return; }
+        if (next.state === "failed") { try { sessionStorage.removeItem(updatePendingKey); } catch {} throw new Error("Не удалось обновиться. Подробности: .venv/clip-maker-update.log."); }
         if (next.state === "busy") { result = next; break; }
         if (Date.now() >= deadline) break;
       }
@@ -3147,8 +3187,17 @@ async function loadKeyBalance() {
   slot.textContent = "Проверяю остаток…";
   try {
     const balance = await api("/api/usage/key-balance");
-    const messages = { unsupported: "Сервис не подключён к счётчику остатка", missing: "Ключ не задан", invalid: "Dahl отклонил ключ", unavailable: "Остаток временно недоступен" };
-    slot.textContent = balance.state === "ok" ? new Intl.NumberFormat("ru-RU").format(balance.remaining) + " токенов" : messages[balance.state] || messages.unavailable;
+    const messages = { unsupported: "Этот сервис не сообщает остаток. Ниже показан расход в приложении.", missing: "Ключ не задан", invalid: "Dahl отклонил ключ", analytics_denied: "Для просмотра остатка Cloudflare нужен токен с разрешением Account Analytics: Read.", unavailable: "Остаток временно недоступен" };
+    const fmtNum = new Intl.NumberFormat("ru-RU");
+    slot.textContent = balance.state === "ok" ? balance.unit === "neurons"
+      ? `Осталось около ${fmtNum.format(balance.remaining)} из ${fmtNum.format(balance.limit)} бесплатных нейронов за сутки (UTC). Израсходовано: ${fmtNum.format(balance.used)}.`
+      : fmtNum.format(balance.remaining) + " токенов" : messages[balance.state] || messages.unavailable;
+    if (balance.provider === "cloudflare") {
+      const link = document.createElement("a");
+      link.href = "https://dash.cloudflare.com/"; link.target = "_blank"; link.rel = "noopener"; link.className = "lnk";
+      link.textContent = "Открыть статистику Cloudflare";
+      slot.append(" · ", link);
+    }
   } catch {
     slot.textContent = "Остаток временно недоступен";
   }

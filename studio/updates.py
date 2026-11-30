@@ -173,14 +173,14 @@ def install_status():
         proc = _install["proc"]
         code = proc.poll() if proc else None
         state = ("busy" if _install["blocked"] else "failed" if code else "done") if code is not None else ("running" if proc else "idle")
-        return {"state": state, "instance": INSTANCE, "available": can_install()}
+        return {"state": state, "instance": INSTANCE, "available": can_install(), "build": RUNNING[:7]}
 
 
 def begin_install(confirmed=False):
     with _install_lock:
         proc = _install["proc"]
         if proc and proc.poll() is None:
-            return {"state": "running", "instance": INSTANCE}
+            return {"state": "running", "instance": INSTANCE, "build": RUNNING[:7]}
         if not can_install():
             return {"state": "unavailable"}
         if active_work() and not confirmed:
@@ -221,4 +221,4 @@ def begin_install(confirmed=False):
                     file.unlink(missing_ok=True)
 
         threading.Thread(target=gatekeeper, daemon=True, name="update-gate").start()
-        return {"state": "running", "instance": INSTANCE}
+        return {"state": "running", "instance": INSTANCE, "build": RUNNING[:7]}

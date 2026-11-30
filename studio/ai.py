@@ -12,6 +12,8 @@ The others are told the schema in the prompt and asked for a JSON object, which 
 One picture can also be shown (`see`), which is how the webcam is looked for on a gaming stream. A model that
 cannot look at pictures answers with something else, and that is simply taken as "it did not look"."""
 import base64
+from datetime import datetime, timezone
+import math
 import json
 import os
 import re
@@ -97,9 +99,49 @@ def base_url() -> str:
     return c["base_url"] or PROVIDERS.get(c["provider"], ("", ""))[1]
 
 
+def _cloudflare_balance(c) -> dict:
+    base = str(c.get("base_url") or "").rstrip("/")
+    match = re.fullmatch(r"https://api\.cloudflare\.com/client/v4/accounts/([0-9a-fA-F]{32})/ai/v1", base)
+    if not c.get("key"):
+        return {"state": "missing"}
+    if not match:
+        return {"state": "unavailable", "provider": "cloudflare"}
+    day = datetime.now(timezone.utc).date().isoformat()
+    # Only validated account ID and an ISO date enter the read-only GraphQL query.
+    query = f"""{{ viewer {{ accounts(filter: {{accountTag: "{match[1]}"}}) {{
+      aiInferenceAdaptiveGroups(limit: 1, filter: {{date: "{day}"}}) {{ sum {{ totalNeurons }} }}
+    }} }} }}"""
+    try:
+        res = httpx.post("https://api.cloudflare.com/client/v4/graphql", json={"query": query},
+                         headers={"Authorization": "Bearer " + c["key"]}, timeout=8, follow_redirects=False)
+        meta = {"provider": "cloudflare"}
+        if res.status_code in (401, 403):
+            return {"state": "analytics_denied", **meta}
+        res.raise_for_status()
+        body = res.json()
+        if body.get("errors"):
+            messages = " ".join(str(e.get("message", "")) for e in body["errors"] if isinstance(e, dict))
+            denied = re.search(r"permission|not authori[sz]ed|access denied|not allowed|forbidden", messages, re.I)
+            return {"state": "analytics_denied" if denied else "unavailable", **meta}
+        accounts = body["data"]["viewer"]["accounts"]
+        if not accounts:
+            return {"state": "analytics_denied", **meta}
+        groups = accounts[0]["aiInferenceAdaptiveGroups"]
+        used = float(groups[0]["sum"]["totalNeurons"]) if groups else 0.0
+        if not math.isfinite(used) or used < 0:
+            raise ValueError("invalid neuron total")
+        # Analytics can be delayed or sampled. This is the free allocation, not a paid balance.
+        return {"state": "ok", "unit": "neurons", "used": round(used, 2),
+                "remaining": max(0, math.floor(10000 - used)), "limit": 10000, "day": day, **meta}
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+        return {"state": "unavailable", "provider": "cloudflare"}
+
+
 def key_balance() -> dict:
     """Read balance only from the configured provider's known, first-party endpoint."""
     c = current()
+    if c["provider"] == "cloudflare":
+        return _cloudflare_balance(c)
     address = (c["base_url"] or PROVIDERS.get(c["provider"], ("", ""))[1]).rstrip("/")
     if address != DAHL_BASE:
         return {"state": "unsupported"}
