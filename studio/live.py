@@ -18,6 +18,7 @@ _NICK = re.compile(r"(?m)^:([A-Za-z0-9_]{2,25})!")
 
 SESSIONS: dict = {}
 SEG_SEC = 6           # length of each buffer piece
+READ_STALL_SEC = 28  # no audio bytes at all, including while opening the input
 STALL_SEC = 90        # sound arriving but no picture for this long: start the recorder again
 PAD = 8               # seconds kept either side of a clip so it can be re-trimmed later
 CHECK_EVERY = 180     # look at the stream every 3 minutes...
@@ -115,6 +116,40 @@ def mine(jid):
     """The signed-in user's recording with this id, or None."""
     s = SESSIONS.get(jid)
     return s if s and s.job["user"] == ctx.uid() else None
+
+
+class ReadWatchdog:
+    """Break a blocked FFmpeg stdout read, including on Windows."""
+    def __init__(self, proc, limit=READ_STALL_SEC):
+        self.proc = proc
+        self.limit = limit
+        self.last = time.monotonic()
+        self.closed = threading.Event()
+        self.expired = False
+        self.thread = threading.Thread(target=self._wait, daemon=True, name="live-read-watchdog")
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.closed.set()
+        self.thread.join(timeout=2)
+
+    def ping(self):
+        self.last = time.monotonic()
+
+    def _wait(self):
+        while not self.closed.wait(min(1, self.limit / 4)):
+            if self.proc.poll() is not None:
+                return
+            if time.monotonic() - self.last >= self.limit:
+                self.expired = True
+                try:
+                    self.proc.kill()
+                except (OSError, ProcessLookupError):
+                    pass
+                return
 
 
 class Session:
@@ -270,10 +305,10 @@ class Session:
             with self.lock:
                 self.seg_clock = max(self.seg_clock, self.samples / SR)
             p = f"p{self.part:02d}"
-            cmd = ["ffmpeg", "-v", "error", "-reconnect", "1", "-reconnect_streamed", "1",
-                   "-reconnect_delay_max", "10"]
+            cmd = ["ffmpeg", "-nostdin", "-v", "error"]
             for u in info["urls"]:
-                cmd += ["-i", u]
+                cmd += ["-rw_timeout", "15000000", "-reconnect", "1", "-reconnect_streamed", "1",
+                        "-reconnect_delay_max", "5", "-i", u]
             a_in = "1:a:0" if len(info["urls"]) > 1 else "0:a:0"
             cmd += ["-map", "0:v:0", "-map", a_in, "-c", "copy", "-f", "segment", "-segment_time", str(SEG_SEC),
                     "-reset_timestamps", "1", "-segment_format", "mpegts", "-segment_list", f"{p}.csv",
@@ -288,39 +323,51 @@ class Session:
                 if stopped:
                     proc.terminate()
                 got = 0
-                while True:
-                    if self.stop_flag.is_set():
-                        if proc.poll() is None:
+                with ReadWatchdog(proc) as watch:
+                    while True:
+                        if self.stop_flag.is_set():
+                            if proc.poll() is None:
+                                proc.terminate()
+                            break
+                        data = proc.stdout.read(SR * 2)  # one second of 16-bit mono
+                        if not data:
+                            break
+                        watch.ping()
+                        if not got:
+                            self.job["stage"] = "Запись эфира"
+                        data = data[: len(data) // 2 * 2]
+                        got += len(data)
+                        x = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
+                        level = float(20 * np.log10(np.sqrt((x ** 2).mean() + 1e-10))) if len(x) else -100.0
+                        with self.lock:
+                            self.pending += data
+                            self.samples += len(data) // 2
+                            self.db.append(level)
+                        if self.samples / SR - self.seg_clock > STALL_SEC:
+                            # The sound is still arriving but no picture has been written for a while: Twitch
+                            # does this around an ad break or a stream hiccup, and ffmpeg can stay stuck on it
+                            # for the rest of the stream, leaving a recording with sound and no video. Start
+                            # again from the live edge; the break in the picture shows up as a gap in the buffer.
+                            self.stalled += 1
                             proc.terminate()
-                        break
-                    data = proc.stdout.read(SR * 2)  # one second of 16-bit mono
-                    if not data:
-                        break
-                    data = data[: len(data) // 2 * 2]
-                    got += len(data)
-                    x = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
-                    level = float(20 * np.log10(np.sqrt((x ** 2).mean() + 1e-10))) if len(x) else -100.0
-                    with self.lock:
-                        self.pending += data
-                        self.samples += len(data) // 2
-                        self.db.append(level)
-                    if self.samples / SR - self.seg_clock > STALL_SEC:
-                        # The sound is still arriving but no picture has been written for a while: Twitch
-                        # does this around an ad break or a stream hiccup, and ffmpeg can stay stuck on it
-                        # for the rest of the stream, leaving a recording with sound and no video. Start
-                        # again from the live edge; the break in the picture shows up as a gap in the buffer.
-                        self.stalled += 1
-                        proc.terminate()
-                        break
+                            break
                 proc.stdout.close()
                 try:
                     proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+            if self.stop_flag.is_set():
+                break
             fails = 0 if got > SR * 2 * 20 else fails + 1
             if fails >= 3:
+                self.job["error"] = ("Эфир перестал передавать данные. Сохранённые клипы на месте."
+                                     if self.samples else "Не удалось начать запись: " + CONNECTION_ERROR)
+                if self.samples:
+                    self.end_note = "Соединение с эфиром потеряно"
                 break
+            self.job["stage"] = f"Нет данных эфира. Переподключаемся ({max(1, fails)}/3)"
+            jobs.save(self.job)
             self.stop_flag.wait(3)
 
     def _scan_segments(self):
@@ -532,7 +579,7 @@ class Session:
     def preview(self, previous=""):
         """One completed segment from this private recording; no external player or login required."""
         with self.lock:
-            latest = self.segments[-1] if self.segments else None
+            latest = next((seg for seg in reversed(self.segments) if seg[2] - seg[1] >= 2 and seg[0].is_file()), None)
         if not latest:
             return "", None
         path = latest[0]
@@ -893,7 +940,7 @@ class Session:
                 busy = self._transcribe_step()
                 if not started and self.samples:
                     started = True
-                    self.job.update(status="live", stage="Recording")
+                    self.job.update(status="live", stage="Запись эфира")
                     creators.log(cid, f"Recording started: {self.job['title']}")
                 self._manual_step()
                 # Three ways the AI is asked: on the creator's schedule (every N minutes), and always, when the

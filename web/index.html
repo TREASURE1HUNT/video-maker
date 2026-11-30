@@ -1393,13 +1393,20 @@ const since = (ts) => {
 function playBufferedPreview(player, id) {
   const v = player.querySelector("video");
   const hint = player.querySelector(".noembed");
-  let previous = "", assigned = "";
+  let previous = "", assigned = "", misses = 0;
+  const explain = message => { if (hint && !assigned) hint.querySelector("span").textContent = message; };
   const tick = async () => {
     if (!v.isConnected) { if (assigned) URL.revokeObjectURL(assigned); return; }
     if (document.hidden) { setTimeout(tick, 1500); return; }
     try {
       const r = await fetch(`/api/live/${encodeURIComponent(id)}/preview.mp4?previous=${encodeURIComponent(previous)}`);
+      if (r.status === 404) {
+        explain("Сервер не отдаёт предпросмотр: запись закончилась или приложение ещё не обновлено.");
+        setTimeout(tick, 5000);
+        return;
+      }
       if (r.status === 200) {
+        misses = 0;
         const blob = await r.blob();
         if (!v.isConnected) { if (assigned) URL.revokeObjectURL(assigned); return; }
         const old = assigned;
@@ -1412,6 +1419,7 @@ function playBufferedPreview(player, id) {
         return;
       }
     } catch {}
+    if (++misses >= 7) explain("Видео пока не поступает. Проверьте состояние записи ниже.");
     setTimeout(tick, 1500);
   };
   v.addEventListener("ended", tick);
@@ -2693,8 +2701,8 @@ function liveHtml(j, hideReady = false) {
         <h3>${esc(j.title || j.source.name)}</h3><p class="sub">${esc(j.uploader)}${j.uploader ? " · " : ""}${esc(j.stage)}${j.topic_detected ? ` · Тема (ИИ): ${esc(j.topic_detected)}` : ""}</p></div>
       <div class="lc-acts"><button class="btn primary" data-act="clipnow" data-j="${j.id}" data-s="30">${ic("scissors")}Последние 30 секунд</button>
         <button class="btn" data-act="clipnow" data-j="${j.id}" data-s="60">Последняя минута</button>
-        <button class="btn danger" data-act="stoplive" data-j="${j.id}">${ic("stop")}Stop</button></div></div>
-    <div class="stats"><div class="stat"><b>${fmt(L.elapsed)}</b><span>Записано</span></div><div class="stat"><b>${Math.round(L.buffer_sec / 60)} min</b><span>В буфере</span></div>
+        <button class="btn danger" data-act="stoplive" data-j="${j.id}">${ic("stop")}Остановить</button></div></div>
+    <div class="stats"><div class="stat"><b>${fmt(L.elapsed)}</b><span>Записано</span></div><div class="stat"><b>${Math.round(L.buffer_sec / 60)} мин</b><span>В буфере</span></div>
       <div class="stat">${everyPick(j.creator, (_a = L.every_min) != null ? _a : 3)}<span>${L.every_min === 0 ? ((_b = L.auto) == null ? void 0 : _b.warming) ? "AI checks: learning the stream" : ((_c = L.auto) == null ? void 0 : _c.waiting) ? "AI checks: jump spotted, checking soon" : `AI checks on jumps · ${((_d = L.auto) == null ? void 0 : _d.spikes) || 0} so far` : "AI checks every"}</span></div>
       <div class="stat"><b>${L.checks}</b><span>AI calls${L.skipped ? ` · ${L.skipped} skipped` : ""}${L.rejected ? ` · ${L.rejected} turned down` : ""}</span></div><div class="stat"><b>${j.clips.length}</b><span>Готовые клипы</span></div>
       ${L.pending_clips ? `<div class="stat"><b>${L.pending_clips}</b><span>Hand clip being prepared</span></div>` : ""}</div>
