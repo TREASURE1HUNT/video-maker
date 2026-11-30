@@ -932,9 +932,11 @@ def _run_job(job):
     if resuming:
         try:
             words = json.loads((d / "words.json").read_text(encoding="utf-8"))
-        except ValueError:
+            if not isinstance(words, list):
+                raise ValueError("Invalid transcript checkpoint")
+            done_blocks = max(0, min(int(job.get("done_blocks", 0)), len(blocks)))
+        except (OSError, ValueError):
             words = []
-        done_blocks = min(int(job.get("done_blocks", 0)), len(blocks)) if words else 0
         tokens, model = int((job.get("ai") or {}).get("tokens", 0)), (job.get("ai") or {}).get("model")
         if done_blocks < len(blocks):     # words past the last finished part are transcribed again
             cut = blocks[done_blocks][0] / 16000
@@ -998,6 +1000,8 @@ def _run_job(job):
                                              job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append, game=game,
                                              on_wait=lambda seconds: _set(job, stage=f"Ждём ответа сервиса ИИ. Повтор через {max(1, seconds)} сек."),
                                              active=lambda: _jobs.get(job["id"]) is job)
+        except brain.ClipAIUnavailable as e:
+            found, ai = [], {"model": None, "note": f"ИИ недоступен. Продолжаем нарезку без него. {safe.friendly(e, 180)}"}
         except Exception:
             # Keep already submitted renders intact before recording the failure of a later block.
             _wait_for_clips(job, futures, began, renders._max_workers)
@@ -1096,7 +1100,7 @@ def _schedule_auto_resume(job):
             if _jobs.get(job["id"]) is not job or job.get("status") != "error" or job.get("auto_resume_at") != due:
                 return
             job.pop("auto_resume_at", None)
-            job.update(status="queued", stage="Продолжаем нарезку", error=None, resume=True,
+            job.update(status="queued", stage="Продолжаем нарезку", error=None, resume=any(c.get("status") == "done" for c in job["clips"]),
                        retry_without_posting=True)
         enqueue(job)
 
@@ -1105,11 +1109,13 @@ def _schedule_auto_resume(job):
     timer.start()
 
 
-def _auto_resume_after_error(job):
+def _auto_resume_after_error(job, *, temporary_download=False):
     attempts = int(job.get("auto_resume_attempts") or 0)
-    if (job.get("kind") != "video" or attempts >= len(AUTO_RESUME_DELAYS)
-            or not job.get("done_blocks") or not any(c.get("status") == "done" for c in job["clips"])
-            or not (Path(job["dir"]) / "words.json").is_file()):
+    has_clips = any(c.get("status") == "done" for c in job["clips"])
+    checkpoint = has_clips and job.get("done_blocks") and (Path(job["dir"]) / "words.json").is_file()
+    if job.get("kind") != "video" or attempts >= len(AUTO_RESUME_DELAYS):
+        return
+    if not checkpoint and not (temporary_download and not has_clips and job["source"].get("type") == "url"):
         return
     delay = AUTO_RESUME_DELAYS[attempts]
     _set(job, auto_resume_attempts=attempts + 1, auto_resume_at=time.time() + delay,
@@ -1154,7 +1160,7 @@ def _worker(quick_only=False):
                         c.update(status="error", error="The video stopped before this clip was made.")
                 _set(job, status="error", error=safe.friendly(e), stage="Stopped")
                 creators.log(job["creator"], f"Video failed: {safe.friendly(e)[:200]}")
-                _auto_resume_after_error(job)
+                _auto_resume_after_error(job, temporary_download=isinstance(e, media.DownloadTemporarilyUnavailable))
         finally:
             ctx._uid.reset(token)
             if kind == "job":

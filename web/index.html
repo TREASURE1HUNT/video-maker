@@ -1052,6 +1052,10 @@ async function api(path, opt) {
 const send = (path, body, method = "POST") => api(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body != null ? body : {}) });
 function ruNotice(message) {
   const msg = String(message ?? "");
+  if (/HTTP Error 503|Service Unavailable/i.test(msg) && /download|загруз/i.test(msg))
+    return "Источник видео временно недоступен (HTTP 503). Повторите нарезку позже.";
+  if (/Нарезка по громкости не запускалась/.test(msg))
+    return "ИИ не смог выбрать отрывки. Продолжите нарезку: если ИИ снова не ответит, приложение создаст черновики без него.";
   if (/^(?:Could not start recording|Не удалось (?:начать запись|открыть эфир))/i.test(msg) && /10054|connection reset/i.test(msg))
     return "Сервис трансляций разорвал соединение. Если эфир ещё идёт, нажмите «Повторить запись» или снова «Нарезать эфир».";
   if (/^Auto-record check failed:.*speech model/i.test(msg))

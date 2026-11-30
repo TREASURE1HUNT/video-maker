@@ -277,6 +277,10 @@ def discard_temp_file(path):
             raise
 
 
+class DownloadTemporarilyUnavailable(RuntimeError):
+    """The upstream source is temporarily unavailable after retrying."""
+
+
 def _staged_download(download_fn):
     """On Windows, isolate FFmpeg and yt-dlp work from paths with spaces or non-ASCII."""
     @wraps(download_fn)
@@ -290,7 +294,8 @@ def _staged_download(download_fn):
                     cancelled = isinstance(err, (YouTubeBlocked, FileNotFoundError))
                     transient = isinstance(err, (ConnectionError, TimeoutError)) or any(
                         item in cause for item in ("winerror 10054", "connection reset", "remote end closed",
-                                                   "timed out", "incompleteread", "connection aborted")
+                                                   "timed out", "incompleteread", "connection aborted",
+                                                   "http error 500", "http error 502", "http error 503", "http error 504")
                     )
                     busy = windows_file_busy(err)
                     if cancelled or not (transient or busy):
@@ -298,7 +303,7 @@ def _staged_download(download_fn):
                     if attempt == 2:
                         if busy:
                             raise RuntimeError("Windows удерживает файл загрузки. Закройте программу, которая его использует, и повторите нарезку.") from err
-                        raise RuntimeError("Источник видео разорвал соединение или не ответил после трёх попыток.") from err
+                        raise DownloadTemporarilyUnavailable("Источник видео временно недоступен. Загрузка не удалась после трёх попыток.") from err
                     time.sleep((1 if busy else 3) * (attempt + 1))
 
         path = str(folder.resolve())

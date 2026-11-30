@@ -208,6 +208,10 @@ def retry_wait(e, attempt, timeout=None):
     return min(float(wait), LIVE_MAX_WAIT if timeout else MAX_WAIT)
 
 
+class ClipAIUnavailable(RuntimeError):
+    """The configured AI could not choose moments after its built-in retries."""
+
+
 class ClipSelectionCancelled(RuntimeError):
     pass
 
@@ -414,8 +418,7 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
     if not used_model:
         if config.ai_ready():
             if last_ai_error:
-                raise RuntimeError("ИИ не смог выбрать отрывки. Нарезка по громкости не запускалась. "
-                                   + (ai.problem.get("text") or "Проверьте модель в настройках ИИ.")) from last_ai_error
+                raise ClipAIUnavailable(ai.problem.get("text") or "Проверьте модель в настройках ИИ.") from last_ai_error
             return [], {"model": None, "note": "Недостаточно речи для выбора отрывков моделью."}
         found = fallback_by_loudness(db, words, max_clips, max_len, duration)
         note = "The AI was unavailable, so clips were picked by loudness only."
