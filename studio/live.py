@@ -162,6 +162,7 @@ class Session:
         self.spikes = 0
         self.stalled = 0              # times the picture stopped while the sound went on, and the recorder restarted
         self.game = ""                # which game this stream is, when it can be told
+        self.ai_retry_at = 0.0
         self.ai_busy = 0.0            # when the AI check now running was started, 0 when none is
 
     def _ask_ai(self, window=None, why=None):
@@ -171,7 +172,7 @@ class Session:
         runs at a time; if the running one is stuck far past its own timeout, a new one is let through.
         """
         now = time.time()
-        if self.ai_busy and now - self.ai_busy < config.LIVE_AI_TIMEOUT + 60:
+        if now < self.ai_retry_at or (self.ai_busy and now - self.ai_busy < config.LIVE_AI_TIMEOUT + 60):
             return
 
         def work():
@@ -497,6 +498,7 @@ class Session:
         else:
             now = self.t_done
             ws = max(0.0, now - max(every, 3) * 60 - 90)  # each check overlaps the last by 90 s, so nothing falls between
+        previous_check = self.last_check
         self.last_check = self.t_done
         win = [w for w in self.words if ws <= w["s"] <= now]
         recent = [c for c in self.job["clips"] if c.get("score", 0) > 0 and time.time() - c.get("made_at", 0) < 3600]
@@ -517,7 +519,10 @@ class Session:
                                                 timeout=config.LIVE_AI_TIMEOUT)  # Auto (0) asks for one
         except Exception as e:  # noqa: BLE001
             self.job["ai"]["last_error"] = str(e)[-200:]
-            return self._verdict(verdict, "AI error: " + str(e)[-80:])
+            if not self.ended:
+                self.last_check = previous_check
+            self.ai_retry_at = time.time() + 30
+            return self._verdict(verdict, "ИИ не ответил. Повтор через 30 сек.")
         self.checks += 1
         self.tokens += tok
         keep = [c for c in cands if c["score"] >= (40 if must else st["min_score"])]

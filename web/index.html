@@ -1570,6 +1570,7 @@ function openFeedback(kind = "bug", context = "") {
     <h2>Сообщить о проблеме</h2>
     <p class="help">Опишите, что не работает. Не указывайте пароли, токены или ключи API. Если настроена доставка, текст обращения получит администратор в Telegram.</p>
     <label class="f">Описание<textarea id="feedback-message" required minlength="3" maxlength="4000" rows="5"></textarea></label>
+    <label class="f">Скриншот (необязательно)<input id="feedback-photo" type="file" accept="image/png,image/jpeg,image/webp"><small class="sub">PNG, JPEG или WEBP до 5 МБ. Проверьте, что на фото нет ключей или паролей.</small></label>
     ${context ? '<label class="ck"><input type="checkbox" id="feedback-context">Приложить текст ошибки к локальному обращению</label>' : ""}
     <div class="dlg-foot"><button class="btn" type="button" id="feedback-close">Отмена</button><button class="btn primary" type="submit">Отправить</button></div>
   </form>`;
@@ -1581,10 +1582,20 @@ function openFeedback(kind = "bug", context = "") {
     button.disabled = true;
     try {
       const attach = $("#feedback-context");
-      const got = await send("/api/feedback", {kind, message:$("#feedback-message").value.trim(),
-        page:location.pathname, context:attach && attach.checked ? context : ""});
+      const body = {kind, message:$("#feedback-message").value.trim(), page:location.pathname,
+        context:attach && attach.checked ? context : ""};
+      const photo = $("#feedback-photo").files[0];
+      let got;
+      if (photo) {
+        if (photo.size > 5 * 1024 * 1024) throw new Error("Фото должно быть не больше 5 МБ.");
+        const data = new FormData();
+        Object.entries(body).forEach(([key,value]) => data.append(key,value));
+        data.append("photo",photo);
+        got = await api("/api/feedback/photo", {method:"POST",body:data});
+      } else got = await send("/api/feedback", body);
       dlg.close();
       toast(got.telegram === "sent" ? "Обращение отправлено в Telegram."
+        : got.telegram === "photo_failed" ? "Текст доставлен в Telegram, но фото не дошло. Оно сохранено в приложении."
         : got.telegram === "failed" ? "Обращение сохранено. Доставка в Telegram не удалась."
         : "Обращение сохранено. Telegram для жалоб не настроен.", got.telegram === "failed" ? "bad" : "ok");
     } catch (error) {
@@ -2530,7 +2541,7 @@ function scoreCls(s) {
 function postPills(c) {
   return Object.values(c.posts || {}).filter((p) => p.status !== "cancelled").map((p) => {
     const cls = p.status === "posted" ? "ok" : p.status === "failed" ? "bad" : "warn";
-    const txt = `${esc(p.account_name)} · ${p.status === "scheduled" ? clock(p.due_at) : p.status}`;
+    const txt = `${esc(p.account_name)} · ${p.status === "scheduled" ? clock(p.due_at) : ({failed:"Ошибка", posted:"Опубликовано", uploading:"Загрузка"})[p.status] || p.status}`;
     return p.url ? `<a class="pill ${cls}" href="${esc(p.url)}" target="_blank" rel="noopener">${txt}</a>` : `<span class="pill ${cls}" title="${esc(p.error || "")}">${txt}</span>`;
   }).join("");
 }
@@ -2608,7 +2619,7 @@ function jobHtml(j) {
         <label class="selck" title="Select this video and its clips"><input type="checkbox" data-sel="j:${j.id}" ${sel().has("j:" + j.id) ? "checked" : ""} aria-label="Select this video"></label>`}</div></div>
     ${busy ? `<div class="bar"><i style="width:${Math.round(j.progress * 100)}%"></i></div><p class="sub">${esc(j.stage)} · ${Math.round(j.progress * 100)}%</p>` : ""}
     ${j.status === "done" && !j.clips.length ? `<p class="sub">${esc(j.stage)}</p>` : ""}
-    ${j.kind === "video" && j.status === "error" && !j.clips.length ? `<div class="row"><button class="btn sm" type="button" data-act="${liveRequired ? "retrylive" : "retryjob"}" data-j="${esc(j.id)}">${liveRequired ? "Нарезать эфир" : "Повторить нарезку"}</button></div>` : ""}
+    ${j.kind === "video" && j.status === "error" && (!j.clips.length || j.done_blocks > 0) ? `<div class="row"><button class="btn sm" type="button" data-act="${liveRequired ? "retrylive" : "retryjob"}" data-j="${esc(j.id)}">${liveRequired ? "Нарезать эфир" : j.clips.length ? "Продолжить нарезку" : "Повторить нарезку"}</button></div>` : ""}
     ${j.error ? `<div class="err">${esc(liveRequired ? "Это прямой эфир. Начните запись, чтобы нарезать клипы во время трансляции." : j.error)}${/Нет связи с сервисом ИИ/i.test(j.error) ? ` <a class="lnk" href="/app/settings/ai">Настройки ИИ</a>` : ""}<button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source.name || "") + " | " + j.error)}">Пожаловаться</button></div>` : ""}${((_c = j.ai) == null ? void 0 : _c.note) ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}
     ${j.clips.length ? `<div class="grid">${j.clips.map((c) => clipHtml(j, c)).join("")}</div>` : ""}`;
 }

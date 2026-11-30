@@ -105,6 +105,8 @@ class Gate:
             piece = method == "PUT" and path.startswith("/api/upload/")
             cap = ((min(config.MAX_UPLOAD_MB, config.UPLOAD_PART_MB) if piece else config.MAX_UPLOAD_MB) + 8) * 1024 * 1024 \
                 if path == "/api/upload" or piece else 256 * 1024
+            if method == "POST" and path == "/api/feedback/photo":
+                cap = 5 * 1024 * 1024 + 256 * 1024
             if method == "POST" and path == "/api/ad-inserts":
                 cap = AD_INSERT_LIMIT + 256 * 1024  # allow for the multipart envelope
             try:
@@ -788,8 +790,11 @@ def retry_video(jid: str):
     _throttle("retryjob:" + ctx.uid(), 30, 600)
     with _create_lock:
         job = _job_or_404(jid)
-        if job.get("kind") != "video" or job.get("status") != "error" or job.get("clips"):
-            raise HTTPException(409, "Повтор доступен для остановившейся нарезки без готовых клипов.")
+        if job.get("kind") != "video" or job.get("status") != "error":
+            raise HTTPException(409, "Повтор доступен только для видео, нарезка которого завершилась ошибкой.")
+        resume = bool(job.get("clips"))
+        if resume and (not job.get("done_blocks") or not (Path(job["dir"]) / "words.json").is_file()):
+            raise HTTPException(409, "Нет сохранённой точки продолжения. Готовые клипы оставлены без изменений.")
         source = job["source"]
         if source.get("type") == "url":
             url = source.get("url", "")
@@ -803,8 +808,7 @@ def retry_video(jid: str):
             raise HTTPException(422, "Исходный файл больше не найден. Загрузите видео заново.")
         _quota()
         _job_slots()
-        job.pop("resume", None)
-        job.update(status="queued", stage="В очереди на повтор", progress=0.0, error=None,
+        job.update(resume=resume, status="queued", stage="В очереди на повтор", progress=0.0, error=None,
                    retry_without_posting=True)
         jobs.enqueue(job)
         return jobs.public(job)
@@ -1261,6 +1265,35 @@ def send_feedback(request: Request, body: dict = Body(...)):
         raise HTTPException(429, "You've sent a lot of messages in the last hour. Try again a bit later.")
     except feedback.Refused as e:
         raise HTTPException(400, str(e))
+
+
+@app.post("/api/feedback/photo")
+def send_feedback_with_photo(request: Request, kind: str = Form("bug"), message: str = Form(...),
+                             page: str = Form(""), context: str = Form(""), photo: UploadFile = File(...)):
+    from . import feedback
+    u = _me(request)
+    try:
+        auth.throttle("feedback:" + u.id, 10, 3600)
+        jpeg = feedback.prepare_photo(photo.file.read(feedback.PHOTO_LIMIT + 1))
+        result = feedback.submit(u.id, kind, message, page, context)
+        path = feedback.photo_path(result["id"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(jpeg)
+        return {**result, "telegram": feedback.forward_telegram(result["id"], kind, message, jpeg)}
+    except auth.AuthError:
+        raise HTTPException(429, "Слишком много обращений. Попробуйте позже.")
+    except feedback.Refused as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/admin/feedback/{fid}/photo")
+def admin_feedback_photo(request: Request, fid: int):
+    from . import feedback
+    _admin(request)
+    path = feedback.photo_path(fid)
+    if not path.is_file():
+        raise HTTPException(404, "Фото не найдено.")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control":"private, no-store"})
 
 
 @app.get("/api/admin/feedback")

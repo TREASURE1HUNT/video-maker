@@ -1,4 +1,5 @@
 """Post queue: decides when each finished clip goes to which account, posts it, and tracks views."""
+import re
 import secrets
 import threading
 import time
@@ -6,7 +7,7 @@ from pathlib import Path
 
 import json
 
-from . import accounts, alerts, config, creators, ctx, jobs, live, topic_route
+from . import accounts, alerts, config, creators, ctx, jobs, live, safe, topic_route
 
 _lock = threading.RLock()
 _FILE = config.DATA_DIR / "posts.json"
@@ -179,8 +180,13 @@ def _post(p):
         creators.log(p["creator"], f"Posted to {acc['name']}: {title}")
     except Exception as e:  # noqa: BLE001
         p["tries"] += 1
-        p["error"] = str(e)[-300:]
-        if p["tries"] < 3 and clip and acc:
+        raw = str(e)
+        permanent = bool(re.search(r"\((?:400|401|403|404)\)|invalid_grant|invalid token|permission|disconnect|видимость|длиннее|проверку приложения|no longer exists", raw, re.I))
+        reason = safe.friendly(e, 300)
+        if re.search(r"\((?:401|403)\)|invalid_grant|invalid token", raw, re.I):
+            reason = "Платформа отклонила доступ. Проверьте разрешения аккаунта или подключите его заново. " + reason
+        p["error"] = reason
+        if p["tries"] < 3 and clip and acc and not permanent:
             p.update(status="scheduled", due_at=time.time() + 600)  # try again in 10 minutes
         else:
             p["status"] = "failed"

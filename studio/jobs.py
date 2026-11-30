@@ -944,17 +944,25 @@ def _run_job(job):
         words += [dict(w, s=round(w["s"] + shift, 2), e=round(w["e"] + shift, 2)) for w in bw]
         (d / "words.json").write_text(json.dumps(words), encoding="utf-8")
         _set(job, stage="Finding the best moments" + where, word_count=len(words))
-        left = int(o["max_clips"]) - len(job["clips"])
+        left = int(o["max_clips"]) - sum(c.get("status") != "error" for c in job["clips"])
         if left <= 0 or len(bw) < 8:
             job["done_blocks"] = bi + 1
             save(job)
             continue
         quota = max(1, math.ceil(left / (len(blocks) - bi)))
         s0 = int((a - lo) / 16000)
-        found, ai = brain.find_clips(bw, db[s0: s0 + int((b - a) / 16000) + 1], (b - a) / 16000, job["title"],
-                                     job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append, game=game,
-                                     on_wait=lambda seconds: _set(job, stage=f"Ждём ответа сервиса ИИ. Повтор через {max(1, seconds)} сек."),
-                                     active=lambda: _jobs.get(job["id"]) is job)
+        try:
+            found, ai = brain.find_clips(bw, db[s0: s0 + int((b - a) / 16000) + 1], (b - a) / 16000, job["title"],
+                                         job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append, game=game,
+                                         on_wait=lambda seconds: _set(job, stage=f"Ждём ответа сервиса ИИ. Повтор через {max(1, seconds)} сек."),
+                                         active=lambda: _jobs.get(job["id"]) is job)
+        except Exception:
+            # Keep already submitted renders intact before recording the failure of a later block.
+            _wait_for_clips(job, futures, began, renders._max_workers)
+            renders.shutdown(wait=False)
+            ahead.shutdown(wait=False, cancel_futures=True)
+            fetch.shutdown(wait=False)
+            raise
         tokens += ai.get("tokens", 0)
         model = ai.get("model") or model
         if ai.get("note"):

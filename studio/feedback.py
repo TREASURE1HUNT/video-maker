@@ -1,7 +1,9 @@
 """Bug reports, feature ideas and other messages from users, read by admins in the admin dashboard."""
+import io
 import re
 import time
 import httpx
+from PIL import Image, UnidentifiedImageError
 
 import sqlalchemy as sa
 
@@ -35,7 +37,29 @@ def submit(uid: str, kind: str, message: str, page: str = "", context: str = "")
     return {"id": fid}
 
 
-def forward_telegram(fid: int, kind: str, message: str) -> str:
+PHOTO_LIMIT = 5 * 1024 * 1024
+
+
+def prepare_photo(raw: bytes) -> bytes:
+    if not raw or len(raw) > PHOTO_LIMIT:
+        raise Refused("Фото должно быть не больше 5 МБ.")
+    try:
+        with Image.open(io.BytesIO(raw)) as img:
+            if img.format not in {"PNG", "JPEG", "WEBP"} or img.width * img.height > 16_000_000:
+                raise Refused("Поддерживаются PNG, JPEG и WEBP до 16 мегапикселей.")
+            img.thumbnail((1920, 1920))
+            result = io.BytesIO()
+            img.convert("RGB").save(result, "JPEG", quality=88)
+            return result.getvalue()
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError):
+        raise Refused("Не удалось прочитать фото.") from None
+
+
+def photo_path(fid):
+    return config.DATA_DIR / "feedback-photos" / f"{int(fid)}.jpg"
+
+
+def forward_telegram(fid: int, kind: str, message: str, photo=None) -> str:
     """Forward the submitted description only; never send internal context or user details."""
     token = config.env("CLIP_MAKER_FEEDBACK_BOT_TOKEN", "").strip()
     chat = config.env("CLIP_MAKER_FEEDBACK_CHAT_ID", "").strip()
@@ -51,7 +75,15 @@ def forward_telegram(fid: int, kind: str, message: str) -> str:
                   "link_preview_options": {"is_disabled": True}},
             timeout=8, follow_redirects=False,
         )
-        return "sent" if response.is_success and response.json().get("ok") is True else "failed"
+        if not response.is_success or response.json().get("ok") is not True:
+            return "failed"
+        if photo:
+            response = httpx.post(f"https://api.telegram.org/bot{token}/sendPhoto",
+                                  data={"chat_id":chat, "caption":f"clip maker · фото к обращению №{fid}"},
+                                  files={"photo":("report.jpg",photo,"image/jpeg")}, timeout=12, follow_redirects=False)
+            if not response.is_success or response.json().get("ok") is not True:
+                return "photo_failed"
+        return "sent"
     except (httpx.HTTPError, ValueError, AttributeError):
         return "failed"
 
@@ -66,7 +98,7 @@ def listing(status: str = "") -> dict:
         rows = c.execute(q).all()
         counts = dict(c.execute(sa.select(f.status, sa.func.count()).group_by(f.status)).all())
     return {"items": [{"id": r.id, "t": r._mapping["t"], "kind": r.kind, "message": r.message, "page": r.page,
-                       "context": r.context, "status": r.status, "email": r.email or "", "name": r.name or ""} for r in rows],
+                       "context": r.context, "photo": photo_path(r.id).is_file(), "status": r.status, "email": r.email or "", "name": r.name or ""} for r in rows],
             "counts": {s: int(counts.get(s, 0)) for s in STATUSES}}
 
 
