@@ -3114,9 +3114,10 @@ async function drawSettings() {
       body.innerHTML = `<section class="set-sec"><h2>Хранилище</h2><p class="help">clip maker хранит видео, клипы, записи, авторов и настройки в одной папке. Её можно открыть, скопировать или перенести на диск, где больше места.</p>
           ${s.full ? `<div class="note" style="margin:0 0 14px">${ic("warn")}<span><b>Диск почти заполнен. clip maker пока не может принимать новые видео.</b> ${gb(s.free_gb)} free on ${esc(s.drive)}; it needs at least ${gb(s.min_free_gb)}. Free up space, or move the folder to another drive below.</span></div>` : ""}
           ${s.pending ? `<div class="note" style="margin:0 0 14px">${ic("clock")}<span><b>The folder changes to ${esc(s.pending)} the next time clip maker starts.</b> Закройте clip maker и запустите заново. <button class="btn sm ghost" data-act="storcancel">Отменить</button></span></div>` : ""}
-          <div class="stor-path"><code>${esc(s.path)}</code>${s.local ? `<button class="btn" data-act="storopen">${ic("folder")}Open folder</button>` : ""}</div>
+          <div class="stor-path"><code>${esc(s.path)}</code>${s.local ? `<button class="btn" data-act="storopen">${ic("folder")}Открыть папку</button>` : ""}</div>
           <div class="stor-bar ${s.full ? "low" : ""}" role="img" aria-label="${Math.round(usedPct)}% of the drive is used"><i style="width:${usedPct}%"></i></div>
           <div class="stor-nums"><span>Текущая папка clip maker <b>${gb(s.used_gb)}</b></span><span><b>${gb(s.free_gb)}</b> free of ${gb(s.total_gb)} on ${esc(s.drive)}</span></div>
+          <div class="row" style="margin-top:16px"><button class="btn" data-act="storclean">Очистить место</button><span class="sub">Удаляет только локальные видео уже опубликованных клипов.</span></div>
           ${s.fixed ? `<p class="sub" style="margin-top:16px">Папка задана переменной PEAKCUT_DATA в файле .env. Измените её там или удалите строку, чтобы выбрать папку здесь.</p>` : S.storOpen ? `<div class="stor-change"><label class="f">Новая папка<span class="with"><input id="stor_new" placeholder="For example D:\\clip maker" spellcheck="false" value="${esc(S.storNew || "")}">${s.local ? `<button class="btn" type="button" data-act="storpick">Обзор</button>` : ""}</span></label>
                 <label class="ck"><input type="checkbox" id="stor_move" checked>Перенести туда и всё содержимое текущей папки</label>
                 <p class="sub">Изменение вступит в силу при следующем запуске clip maker. Во время обработки видео файлы не перемещаются.</p>
@@ -4065,6 +4066,18 @@ document.addEventListener("click", async (e) => {
       } catch {
       }
       return drawShell();
+    }
+    if (a === "storclean") {
+      if (!await ask("Очистить место?", "Будут удалены локальные MP4 уже опубликованных клипов. Превью, история, настройки и публикации на платформах останутся. Клипы с ожидающими или неудачными публикациями не удаляются.", "Очистить место", true)) return;
+      b.disabled = true;
+      try {
+        const result = await send("/api/storage/clean-clips", {confirm:true});
+        const mb = new Intl.NumberFormat("ru-RU", {maximumFractionDigits:1}).format(result.bytes / 1048576);
+        toast(result.count ? `Удалено файлов: ${result.count}. Освобождено ${mb} МБ.` : "Нет опубликованных клипов, чьи локальные файлы можно удалить.", "ok");
+        await tick();
+        await drawSettings();
+      } finally { b.disabled = false; }
+      return;
     }
     if (a === "storopen") {
       await send("/api/storage/open");

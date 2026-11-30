@@ -670,19 +670,27 @@ def _clean_downloaded_piece(clip, folder):
             _unlink_job_media(path, folder)
 
 
-def remove_posted_media(job, clip, version):
-    if job["source"]["type"] != "url":
-        return
+def remove_posted_media(job, clip, version, explicit=False):
+    if not explicit and job["source"]["type"] != "url":
+        return 0
     with _lock:
         if clip.get("status") != "done" or clip.get("version") != version or clip.get("media_removed"):
-            return
+            return 0
         folder = Path(job["dir"]) / "clips"
-        if not _unlink_job_media(folder / clip["file"], folder):
-            return
-        if clip.get("cover"):
-            _unlink_job_media(folder / clip["cover"], folder)
+        name = clip.get("file") or ""
+        if not re.fullmatch(r"[\w-]+\.mp4", name):
+            return 0
+        path = folder / name
+        try:
+            size = path.stat().st_size if not path.is_symlink() else 0
+        except OSError:
+            return 0
+        if not size or not _unlink_job_media(path, folder):
+            return 0
+        # Keep the poster and metadata in the library, so the published clip remains easy to find.
         clip["media_removed"] = True
         save(job)
+        return size
 
 
 def _piece_again(job, clip):

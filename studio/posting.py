@@ -273,6 +273,29 @@ def retry(pid):
     _mirror(p)
 
 
+def clean_published_clips():
+    """Free local MP4s whose publication succeeded; keep unposted or pending work."""
+    freed, count = 0, 0
+    with _lock:
+        groups = {}
+        for post in _mine():
+            groups.setdefault((post["job"], post["clip"]), []).append(post)
+        for (jid, cid), group in groups.items():
+            if not any(p["status"] == "posted" for p in group):
+                continue
+            if any(p["status"] in OPEN or p["status"] == "failed" for p in group):
+                continue
+            job = jobs.get(jid)
+            if not job or job.get("status") != "done":
+                continue
+            clip = next((c for c in job["clips"] if c["id"] == cid), None)
+            if clip:
+                size = jobs.remove_posted_media(job, clip, clip.get("version"), explicit=True)
+                count += bool(size)
+                freed += size
+    return {"count": count, "bytes": freed}
+
+
 def overview() -> dict:
     today = _day(time.time())
     _posts = _mine()  # everything below is about the signed-in user only

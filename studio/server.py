@@ -1704,6 +1704,15 @@ def storage_get(request: Request):
     return storage.info(_on_this_computer(request))
 
 
+@app.post("/api/storage/clean-clips")
+def storage_clean_clips(request: Request, body: dict = Body(...)):
+    _admin(request)
+    if body.get("confirm") is not True:
+        raise HTTPException(400, "Подтвердите удаление локальных копий опубликованных клипов.")
+    _throttle("storage-clean:" + ctx.uid(), 5, 60)
+    return posting.clean_published_clips()
+
+
 @app.post("/api/storage/open")
 def storage_open(request: Request):
     from . import storage
