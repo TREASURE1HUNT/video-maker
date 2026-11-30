@@ -3443,7 +3443,8 @@ function drawClipDlg(full) {
           <label class="f">Метка<input id="cover_badge" maxlength="22" placeholder="Например: ГОНКИ"></label>
           <label class="f">Цвет оформления<select id="cover_palette"><option value="amber">Янтарный</option><option value="cyan">Ледяной</option><option value="rose">Малиновый</option></select></label>
           <p class="sub">Поставьте видео на паузу, чтобы выбрать главный кадр. Для коллажа используются начало и конец клипа.</p>
-          <button class="btn" type="button" data-act="generatecover">Скачать обложку</button>` : ""}
+          ${c.cover_auto && c.cover ? `<a class="btn" href="${m}${esc(c.cover)}?download=1&amp;v=${c.version}">Скачать готовую обложку</a>` : ""}
+          <button class="btn" type="button" data-act="generatecover">Собрать свою обложку</button>` : ""}
         <h3>Опубликовать</h3>
         <div id="dposts" class="row" style="gap:4px"></div>
         ${c.status === "done" && !c.media_removed ? studioHandoff(j, c, m) : ""}

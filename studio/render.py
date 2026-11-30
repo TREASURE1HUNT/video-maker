@@ -1,5 +1,6 @@
 """Turns a time range into a vertical clip: 9:16 layout, bouncy word captions, hook title, cover."""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -343,13 +344,85 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     cover_t = min(1.2, (end - start) / 2)
     run(["ffmpeg", "-y", "-v", "error", "-ss", f"{cover_t:.2f}", "-i", f"{name}.mp4", "-frames:v", "1",
          "-q:v", "3", f"{name}.jpg"], cwd=work)
+    cover_auto = False
+    try:
+        cover_auto = _auto_cover(work, name, (meta or {}).get("title"), end - start)
+    except Exception:
+        pass  # the ordinary poster remains usable if styling fails
     if ad_path:
         _add_video_ad(work, name, ad_path, ad_position)
     if postroll_path:
         _append_postroll(work, name, postroll_path)
     for ext in ("mp4", "jpg", "ass"):
         retry_file_busy(lambda: shutil.move(str(work / f"{name}.{ext}"), str(out_dir / f"{name}.{ext}")))
-    return {"file": f"{name}.mp4", "cover": f"{name}.jpg", "layout_used": layout}
+    return {"file": f"{name}.mp4", "cover": f"{name}.jpg", "layout_used": layout, "cover_auto": cover_auto}
+
+
+def _auto_cover(work, name, title, duration):
+    """Style a poster for this clip; do it before stitching in any ads."""
+    from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+    title = " ".join(str(title or "").split())[:100]
+    if not title:
+        return False
+    poster = work / f"{name}.jpg"
+    font_files = [
+        Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "arialbd.ttf",
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        Path(__file__).resolve().parent / "fonts" / "Poppins-ExtraBold.ttf",
+    ]
+    font_file = next(path for path in font_files if path.is_file())
+    with Image.open(poster) as image:
+        canvas = ImageOps.fit(image.convert("RGB"), (1080, 1920))
+    draw = ImageDraw.Draw(canvas, "RGBA")
+    for y in range(760, 1920):
+        alpha = round(238 * ((y - 760) / 1160) ** .85)
+        draw.line((0, y, 1080, y), fill=(19, 12, 10, alpha))
+    size = 112
+    while True:
+        font = ImageFont.truetype(str(font_file), size)
+        rows, line = [], ""
+        for word in title.upper().split():
+            nxt = (line + " " + word).strip()
+            if line and draw.textlength(nxt, font=font) > 930:
+                rows.append(line)
+                line = word
+            else:
+                line = nxt
+        if line:
+            rows.append(line)
+        if (len(rows) <= 3 and max(draw.textlength(row, font=font) for row in rows) <= 930) or size <= 58:
+            break
+        size -= 6
+    if len(rows) > 4:
+        rows = rows[:4]
+        rows[-1] += "…"
+    for i, row in enumerate(rows):
+        while row and draw.textlength(row, font=font) > 930:
+            row = row[:-2].rstrip() + "…" if len(row) > 2 else ""
+        rows[i] = row
+    top = 1330 - (len(rows) - 1) * (size + 4)
+    draw.rectangle((72, top - 36, 172, top - 29), fill="#ffbc58")
+    for i, row in enumerate(rows):
+        draw.text((72, top + i * (size + 4)), row, font=font, anchor="lt",
+                  fill="#ffbc58" if i == len(rows) - 1 else "#fff3e1",
+                  stroke_width=2, stroke_fill="#251910")
+    if duration >= 2:
+        for i, fraction in enumerate((.18, .77)):
+            snap = work / f"auto-cover-{i}.jpg"
+            try:
+                run(["ffmpeg", "-y", "-v", "error", "-ss", f"{duration*fraction:.2f}", "-i", f"{name}.mp4",
+                     "-frames:v", "1", "-vf", "scale=480:-2", str(snap)], cwd=work, timeout=10)
+                with Image.open(snap) as image:
+                    x = 72 + i * 484
+                    draw.rectangle((x-3, 1517, x+455, 1795), fill="#fff3e1")
+                    canvas.paste(ImageOps.fit(image.convert("RGB"), (452, 272)), (x, 1520))
+            except Exception:
+                continue
+    dest = work / "styled-cover.jpg"
+    canvas.save(dest, "JPEG", quality=90, optimize=True)
+    dest.replace(poster)
+    return True
 
 
 def ad_info(path):
