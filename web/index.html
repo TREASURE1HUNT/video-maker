@@ -1511,7 +1511,7 @@ function openAcct() {
   const u = S.status.user;
   const on = S.status.accounts !== false;
   p.innerHTML = `${on ? `<div class="who2"><b>${esc(u.name)}</b><span>${esc(u.email)}</span></div>` : ""}
-    <button data-act="go" data-v="settings">${ic("cog")}Настройки</button><button data-act="go" data-v="usage">${ic("chart")}Использование ИИ</button><button data-act="tour">${ic("play")}Пройти обзор</button><button data-act="feedback">${ic("chat")}Сообщить о проблеме</button>
+    <button data-act="go" data-v="settings">${ic("cog")}Настройки</button><button data-act="go" data-v="usage">${ic("chart")}Использование ИИ</button>${S.status.in_app_update ? '<button data-act="updateapp">' + ic("down") + "Обновить приложение</button>" : ""}<button data-act="tour">${ic("play")}Пройти обзор</button><button data-act="feedback">${ic("chat")}Сообщить о проблеме</button>
     ${on ? `<button class="danger" data-act="logout">${ic("signout")}Выйти</button>` : ""}`;
   openPop(p, $("[data-act=acctmenu]"));
 }
@@ -1633,6 +1633,43 @@ function announceUpdate() {
   } catch {}
   toast("Доступно обновление clip maker: " + up.latest, "ok");
 }
+let updatingApp = false;
+async function installAppUpdate() {
+  if (updatingApp) return;
+  updatingApp = true;
+  closePops();
+  const path = "/api/admin/app-update";
+  const confirmActive = () => ask("Обновить сейчас?", "Сейчас идут нарезки или запись эфира. Перезапуск может их прервать.", "Обновить сейчас");
+  try {
+    let result = await send(path);
+    while (true) {
+      if (result.state === "busy") {
+        if (!await confirmActive()) return;
+        result = await send(path, { confirmed: true });
+      }
+      if (result.state !== "running") throw new Error("Обновление не запустилось. Проверьте .venv/clip-maker-update.log в папке приложения.");
+      toast("Проверяем обновление. Не закрывайте вкладку.", "ok");
+      const instance = result.instance;
+      const deadline = Date.now() + 300000;
+      while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        let next;
+        try {
+          const resp = await fetch(path, {cache:"no-store"});
+          if (!resp.ok) continue;
+          next = await resp.json();
+        } catch { continue; } // the server is restarting
+        if (next.instance !== instance) { location.reload(); return; }
+        if (next.state === "done") { toast("Установлена актуальная версия.", "ok"); return; }
+        if (next.state === "failed") throw new Error("Не удалось обновиться. Подробности: .venv/clip-maker-update.log.");
+        if (next.state === "busy") { result = next; break; }
+        if (Date.now() >= deadline) break;
+      }
+      if (result.state === "busy") continue;
+      throw new Error("Обновление занимает больше времени. Проверьте вкладку чуть позже.");
+    }
+  } finally { updatingApp = false; }
+}
 function updateHow() {
   const up = S.status.update, d = $("#formdlg");
   if (!up || d.open) return;
@@ -1728,7 +1765,7 @@ function drawShell() {
   } catch {
   }
   const upBar = up && up.latest !== upSeen ? `<div class="vb" role="status">${ic("up")}<span><b>Доступно обновление clip maker</b> · ${esc(up.latest)}</span>
-    <button class="btn sm primary" data-act="updhow">Как обновить</button><button class="btn sm ghost" data-act="updlater" aria-label="Скрыть до следующей версии">Позже</button></div>` : "";
+    <button class="btn sm primary" data-act="${S.status.in_app_update ? "updateapp" : "updhow"}">${S.status.in_app_update ? "Обновить" : "Как обновить"}</button><button class="btn sm ghost" data-act="updlater" aria-label="Скрыть до следующей версии">Позже</button></div>` : "";
   const toolBar = S.status.no_ffmpeg ? `<div class="vb" role="alert">${ic("warn")}<span><b>clip maker can't make clips yet: ffmpeg isn't installed on this computer.</b> Open a terminal, run <code>winget install Gyan.FFmpeg</code> (Mac: <code>brew install ffmpeg</code>, Linux: <code>sudo apt install ffmpeg</code>), then close clip maker and start it again.</span></div>` : "";
   const aiBar = !toolBar && ((_b = S.status.ai) == null ? void 0 : _b.problem) && (me == null ? void 0 : me.is_admin) && S.view !== "settings" ? `<div class="vb" role="status">${ic("warn")}<span><b>The AI isn't answering.</b> ${esc(S.status.ai.problem)} Until then, clips are picked by loudness.</span><button class="btn sm primary" data-act="go" data-v="settings" data-tab="ai">Открыть настройки ИИ</button></div>` : "";
   const diskBar = !toolBar && S.status.disk_full && S.view !== "settings" ? `<div class="vb" role="alert">${ic("warn")}<span><b>The drive clip maker saves to is almost full, so it can't take new videos.</b> Free up space on it, or move clip maker's folder to a bigger drive.</span>${(me == null ? void 0 : me.is_admin) ? `<button class="btn sm primary" data-act="go" data-v="settings" data-tab="storage">Открыть хранилище</button>` : ""}</div>` : "";
@@ -4089,6 +4126,7 @@ document.addEventListener("click", async (e) => {
       remember("settings", d.k);
       return drawSettings();
     }
+    if (a === "updateapp") return await installAppUpdate();
     if (a === "updhow") return updateHow();
     if (a === "updlater") {
       try {

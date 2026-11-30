@@ -313,7 +313,7 @@ try {
         }
         $env:PEAKCUT_INSTALL_ROOT = $root
         $env:PYTHONDONTWRITEBYTECODE = '1'
-        if ($git -and (Test-Path -LiteralPath (Join-Path $root '.git'))) {
+        if ($git -and $env:VM_SKIP_UPDATE_FETCH -ne '1' -and (Test-Path -LiteralPath (Join-Path $root '.git'))) {
             $changes = & git -C $root status --porcelain --untracked-files=no
             if ($LASTEXITCODE -eq 0 -and -not $changes) {
                 $branch = & git -C $root branch --show-current

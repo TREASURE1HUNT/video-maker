@@ -11,8 +11,11 @@ $ErrorActionPreference = 'Stop'
 try {
     $root = Split-Path -LiteralPath $env:VM_UPDATER
     Write-Host "Installation: $root"
+    $inApp = $env:VM_UPDATE_MODE -eq '--in-app'
+    if ($inApp) { $root = $env:VM_UPDATE_ROOT }
     $launcher = Join-Path $root 'Start-video-maker.cmd'
     $checkout = Join-Path $root '.vm'
+    if ($inApp -and (Test-Path -LiteralPath (Join-Path $root '.git'))) { $checkout = $root }
     $venv = Join-Path $root '.venv\Scripts\python.exe'
     $settings = Join-Path $root 'update-repo.txt'
     if (!(Test-Path -LiteralPath $settings)) { throw 'Missing update-repo.txt.' }
@@ -78,11 +81,24 @@ try {
         }
         try { $storageBefore = (Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:8765/api/storage' -TimeoutSec 5).path }
         catch { Write-Warning 'Library status requires a browser session. The installation data will not be moved.' }
-        Write-Host 'Finish any active jobs before restarting. Type YES to update and restart.'
-        $answer = (Read-Host 'YES / no').Trim()
-        if ($answer -notin @('yes','да','y')) {
-            Write-Host 'Update cancelled. No files changed. Run the updater and enter YES to apply it.'
-            exit 0
+        if ($inApp) {
+            if ([string]$ids[0] -ne $env:VM_UPDATE_PID) { throw "The application process changed. Update skipped." }
+            # Ask the running server again just before stopping it, after the network fetch.
+            $gate = $env:VM_UPDATE_GATE
+            [IO.File]::WriteAllText("$gate.request", 'ready')
+            $deadline = [DateTime]::UtcNow.AddSeconds(12)
+            while (!(Test-Path -LiteralPath "$gate.allow") -and !(Test-Path -LiteralPath "$gate.deny") -and [DateTime]::UtcNow -lt $deadline) {
+                Start-Sleep -Milliseconds 150
+            }
+            if (!(Test-Path -LiteralPath "$gate.allow")) { throw 'Active work or update approval expired. Please try again.' }
+            Remove-Item -LiteralPath "$gate.request","$gate.allow" -ErrorAction SilentlyContinue
+        } else {
+            Write-Host 'Finish any active jobs before restarting. Type YES to update and restart.'
+            $answer = (Read-Host 'YES / no').Trim()
+            if ($answer -notin @('yes','да','y')) {
+                Write-Host 'Update cancelled. No files changed. Run the updater and enter YES to apply it.'
+                exit 0
+            }
         }
         $still = Get-CimInstance Win32_Process -Filter "ProcessId=$($ids[0])"
         if (!$still -or $still.CreationDate -ne $server.CreationDate) { throw 'Server changed while waiting. Run the updater again.' }
@@ -93,7 +109,7 @@ try {
     & $git.Source -C $checkout merge --quiet --ff-only $latest
     if ($LASTEXITCODE -ne 0) { throw 'Could not update the code checkout.' }
     $newLauncher = Join-Path $checkout 'Start-video-maker.cmd'
-    if (Test-Path -LiteralPath $newLauncher -PathType Leaf) {
+    if ($newLauncher -ne $launcher -and (Test-Path -LiteralPath $newLauncher -PathType Leaf)) {
         $payload = ([IO.File]::ReadAllText($newLauncher) -split '(?m)^:POWERSHELL_PAYLOAD\r?$',2)
         if ($payload.Count -ne 2) { throw 'Invalid launcher received from GitHub.' }
         [void][scriptblock]::Create($payload[1])
@@ -115,6 +131,7 @@ try {
         Write-Host "Library preserved: $storageAfter"
     }
     Write-Host "Updated to $after (HTTP 200). Opening $url"
+    if ($inApp) { exit 0 }
     & $launcher
     if ($LASTEXITCODE -ne 0) { throw "The app was updated, but the browser did not open. Open $url manually." }
 } catch {

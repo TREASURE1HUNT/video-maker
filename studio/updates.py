@@ -9,7 +9,10 @@ sent. The owner sees a notice in the dashboard within a minute or two, with no r
     PEAKCUT_UPDATE_REPO     where to look (default: the project's own repository; a fork points at itself)
     PEAKCUT_UPDATE_BRANCH   which branch (default: main)
     PEAKCUT_UPDATE_CHECK=0  never look"""
+import os
 import re
+import secrets
+import subprocess
 import threading
 import time
 
@@ -139,3 +142,83 @@ def start():
                 pass
             time.sleep(EVERY)
     threading.Thread(target=loop, daemon=True).start()
+
+
+# The in-app action is only available for a managed local Windows installation.
+INSTANCE = secrets.token_hex(12)
+_install_lock = threading.Lock()
+_install = {"proc": None, "gate": None, "blocked": False}
+
+
+def can_install():
+    root = config.INSTALL_ROOT
+    return (os.name == "nt" and config.PORT == 8765 and config.HOST in ("127.0.0.1", "localhost")
+            and config.ROOT in (root, root / ".vm") and (config.ROOT / ".git").is_dir()
+            and (root / "Start-video-maker.cmd").is_file()
+            and (config.ROOT / "Update-video-maker.cmd").is_file()
+            and (root / ".venv" / "Scripts" / "python.exe").is_file())
+
+
+def active_work():
+    from . import jobs, live
+    return bool(live.active() or jobs.running_now() or any(
+        j["status"] in ("queued", "running", "live")
+        or any(c["status"] in ("queued", "rendering") for c in j.get("clips", ()))
+        for j in jobs.all_jobs()
+    ))
+
+
+def install_status():
+    with _install_lock:
+        proc = _install["proc"]
+        code = proc.poll() if proc else None
+        state = ("busy" if _install["blocked"] else "failed" if code else "done") if code is not None else ("running" if proc else "idle")
+        return {"state": state, "instance": INSTANCE, "available": can_install()}
+
+
+def begin_install(confirmed=False):
+    with _install_lock:
+        proc = _install["proc"]
+        if proc and proc.poll() is None:
+            return {"state": "running", "instance": INSTANCE}
+        if not can_install():
+            return {"state": "unavailable"}
+        if active_work() and not confirmed:
+            return {"state": "busy"}
+        root = config.INSTALL_ROOT
+        gate = root / ".venv" / ("update-" + secrets.token_hex(16))
+        log = root / ".venv" / "clip-maker-update.log"
+        script = ("$c=[IO.File]::ReadAllText($env:VM_UPDATER); "
+                  "& ([scriptblock]::Create(($c -split '(?m)^:PAYLOAD\\r?$',2)[1]))")
+        env = dict(os.environ, VM_UPDATER=str(config.ROOT / "Update-video-maker.cmd"),
+                   VM_UPDATE_MODE="--in-app", VM_UPDATE_ROOT=str(root), VM_UPDATE_GATE=str(gate),
+                   VM_UPDATE_PID=str(os.getpid()))
+        try:
+            with log.open("wb") as out:
+                proc = subprocess.Popen(["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+                                        cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=out,
+                                        stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
+        except OSError:
+            return {"state": "failed"}
+        _install.update(proc=proc, gate=gate, blocked=False)
+
+        def gatekeeper():
+            request, allow, deny = (gate.with_suffix("." + suffix) for suffix in ("request", "allow", "deny"))
+            try:
+                while proc.poll() is None:
+                    if request.is_file():
+                        if not confirmed and active_work():
+                            with _install_lock:
+                                _install["blocked"] = True
+                            deny.touch()
+                        else:
+                            allow.touch()
+                        break
+                    time.sleep(.15)
+                proc.wait()
+            finally:
+                for file in (request, allow, deny):
+                    file.unlink(missing_ok=True)
+
+        threading.Thread(target=gatekeeper, daemon=True, name="update-gate").start()
+        return {"state": "running", "instance": INSTANCE}
