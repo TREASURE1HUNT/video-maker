@@ -1415,6 +1415,14 @@ function playBufferedPreview(player, id) {
         setTimeout(tick, 5000);
         return;
       }
+      if (r.headers.get("X-Preview-State") === "commercial") {
+        misses = 0;
+        hint.hidden = false;
+        hint.querySelector("b").textContent = "Рекламная пауза в записи";
+        hint.querySelector("span").textContent = "Заставку не показываем и не нарезаем. Предпросмотр продолжится, когда Twitch снова пришлёт эфир.";
+        setTimeout(tick, 1500);
+        return;
+      }
       if (r.status === 200) {
         misses = 0;
         const blob = await r.blob();
@@ -1459,7 +1467,7 @@ function drawStream() {
   if (pl.dataset.src !== src) {
     pl.dataset.src = src;
     pl.innerHTML = preview
-      ? `<video muted autoplay playsinline controls aria-label="Предпросмотр записи"></video><div class="noembed" role="status"><b>Готовим предпросмотр</b><span>Первые секунды появятся после заполнения буфера.</span></div>`
+      ? `<video muted autoplay playsinline controls aria-label="Предпросмотр записи"></video><div class="noembed" role="status"><b>Готовим предпросмотр</b><span>Первые секунды появятся после заполнения буфера.</span><a class="btn sm" href="${esc(p.channel)}" target="_blank" rel="noopener noreferrer">Открыть прямой эфир на Twitch</a></div>`
       : k === "twitch" && ipHost
         ? `<div class="noembed">${platLogo(k)}<b>Предпросмотр появится после начала записи</b><a class="btn sm" href="${esc(p.channel)}" target="_blank" rel="noopener">Смотреть на Twitch ${ic("upright")}</a></div>`
         : src ? `<iframe src="${src}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="${PLAT[k].name} live stream"></iframe>` : "";
@@ -1475,7 +1483,7 @@ function drawStream() {
       ${on.length > 1 ? `<div class="splat">${on.map(([x]) => `<button class="${x === k ? "on" : ""}" data-act="spick" data-p="${x}" title="Watch on ${PLAT[x].name}">${PLAT[x].svg}</button>`).join("")}</div>` : ""}</div>
     <h3>${esc(p.title || "В эфире")}</h3><p class="by">${esc(p.name || c.name)}</p>
     ${stats.length ? `<div class="sstats">${stats.map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>` : ""}
-    <div class="cta">${rec ? `<button class="btn danger" data-act="stoplive" data-j="${esc(rec)}">${ic("stop")}Остановить запись</button><small>Идёт запись. Готовые клипы появятся ниже.</small>` : `<button class="btn primary" data-act="golive" data-url="${esc(p.channel)}"><span class="rdot"></span>Записать трансляцию</button><small>clip maker следит за эфиром и вырезает лучшие моменты по ходу трансляции.</small>`}</div>`);
+    <div class="cta">${rec ? `<button class="btn danger" data-act="stoplive" data-j="${esc(rec)}">${ic("stop")}Остановить запись</button><small>Идёт запись. Готовые клипы появятся ниже.${preview ? ` <a class="lnk" href="${esc(p.channel)}" target="_blank" rel="noopener noreferrer">Прямой эфир на Twitch</a>` : ""}</small>` : `<button class="btn primary" data-act="golive" data-url="${esc(p.channel)}"><span class="rdot"></span>Записать трансляцию</button><small>clip maker следит за эфиром и вырезает лучшие моменты по ходу трансляции.</small>`}</div>`);
 }
 function liveOn(c) {
   return Object.entries(c.profiles || {}).filter(([k, p]) => {

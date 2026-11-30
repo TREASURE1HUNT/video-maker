@@ -581,11 +581,17 @@ class Session:
         with self.lock:
             latest = next((seg for seg in reversed(self.segments) if seg[2] - seg[1] >= 2 and seg[0].is_file()), None)
         if not latest:
-            return "", None
-        path = latest[0]
-        if previous == path.name:
-            return path.name, None
+            return "", None, "waiting"
+        path, start, end = latest
         with self._preview_lock:
+            url = self.job.get("source", {}).get("url", "")
+            if url and creators.platform_key(url) == "twitch":
+                if path not in self._break_cache:
+                    self._break_cache[path] = quality.twitch_break_ranges(path, duration=end-start)
+                if self._break_cache[path]:
+                    return path.name, None, "commercial"
+            if previous == path.name:
+                return path.name, None, "unchanged"
             name, data = self._preview
             if name != path.name:
                 try:
@@ -594,11 +600,11 @@ class Session:
                          "-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+frag_keyframe+empty_moov+default_base_moof",
                          "-f", "mp4", "pipe:1"], capture_output=True, timeout=8, creationflags=media.NO_WINDOW)
                 except (OSError, subprocess.TimeoutExpired):
-                    return "", None
+                    return "", None, "waiting"
                 if out.returncode or not out.stdout:
-                    return "", None
+                    return "", None, "waiting"
                 self._preview = (path.name, out.stdout)
-            return self._preview
+            return (*self._preview, "playing")
 
     def _without_ads(self, segments, start, end):
         url = self.job.get("source", {}).get("url", "")

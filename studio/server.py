@@ -1508,8 +1508,8 @@ def live_preview(jid: str, previous: str = ""):
     s = live.mine(jid)
     if not s or s.finished:
         raise HTTPException(404, "Запись завершена.")
-    name, data = s.preview(previous[:60])
-    headers = {"Cache-Control": "private, no-store"}
+    name, data, state = s.preview(previous[:60])
+    headers = {"Cache-Control": "private, no-store", "X-Preview-State": state}
     if not data:
         return Response(status_code=204, headers=headers)
     headers["X-Preview-Segment"] = name
