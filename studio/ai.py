@@ -267,6 +267,8 @@ def explain(e) -> str:
         return "Сервис ИИ временно ограничил запросы. Повторите позже."
     if status == "402":
         return "На ключе ИИ не хватает токенов для запроса."
+    if provider() == "cloudflare" and status == "403" and ("workers free plan" in low or re.search(r'"code"\s*:\s*5035\b', low)):
+        return f"Модель {name} недоступна на тарифе Workers Free. Выберите другую модель Cloudflare."
     if status in ("401", "403") or "api key" in low or "api_key" in low or "unauthorized" in low or "permission" in low:
         return f"{label()} refused the key. Paste a working key under Settings, AI."
     if "no longer available" in low or "deprecated" in low or "retired" in low or "discontinued" in low:
