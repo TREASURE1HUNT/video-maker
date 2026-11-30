@@ -792,7 +792,7 @@ def retry_video(jid: str):
         job = _job_or_404(jid)
         if job.get("kind") != "video" or job.get("status") != "error":
             raise HTTPException(409, "Повтор доступен только для видео, нарезка которого завершилась ошибкой.")
-        resume = bool(job.get("clips"))
+        resume = any(c.get("status") == "done" for c in job.get("clips", []))
         if resume and (not job.get("done_blocks") or not (Path(job["dir"]) / "words.json").is_file()):
             raise HTTPException(409, "Нет сохранённой точки продолжения. Готовые клипы оставлены без изменений.")
         source = job["source"]

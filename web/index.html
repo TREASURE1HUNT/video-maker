@@ -2620,7 +2620,7 @@ function jobHtml(j) {
     ${busy ? `<div class="bar"><i style="width:${Math.round(j.progress * 100)}%"></i></div><p class="sub">${esc(j.stage)} · ${Math.round(j.progress * 100)}%</p>` : ""}
     ${j.status === "done" && !j.clips.length ? `<p class="sub">${esc(j.stage)}</p>` : ""}
     ${j.status === "error" && j.auto_resume_at ? `<p class="sub">${esc(j.stage)} Готовые клипы останутся на месте.</p>` : ""}
-    ${j.kind === "video" && j.status === "error" && (!j.clips.length || j.done_blocks > 0) ? `<div class="row"><button class="btn sm" type="button" data-act="${liveRequired ? "retrylive" : "retryjob"}" data-j="${esc(j.id)}">${liveRequired ? "Нарезать эфир" : j.clips.length ? "Продолжить нарезку" : "Повторить нарезку"}</button></div>` : ""}
+    ${j.kind === "video" && j.status === "error" && (!j.clips.some(c => c.status === "done") || j.done_blocks > 0) ? `<div class="row"><button class="btn sm" type="button" data-act="${liveRequired ? "retrylive" : "retryjob"}" data-j="${esc(j.id)}">${liveRequired ? "Нарезать эфир" : j.clips.some(c => c.status === "done") ? "Продолжить нарезку" : "Повторить нарезку"}</button></div>` : ""}
     ${j.error ? `<div class="err">${esc(liveRequired ? "Это прямой эфир. Начните запись, чтобы нарезать клипы во время трансляции." : j.error)}${/Нет связи с сервисом ИИ/i.test(j.error) ? ` <a class="lnk" href="/app/settings/ai">Настройки ИИ</a>` : ""}<button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source.name || "") + " | " + j.error)}">Пожаловаться</button></div>` : ""}${((_c = j.ai) == null ? void 0 : _c.note) ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}
     ${j.clips.length ? `<div class="grid">${j.clips.map((c) => clipHtml(j, c)).join("")}</div>` : ""}`;
 }

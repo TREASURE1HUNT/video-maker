@@ -370,15 +370,14 @@ def probe(path: Path) -> dict:
     v = next((s for s in data["streams"] if s["codec_type"] == "video"), None)
     if not v:
         raise RuntimeError("This file has no video track.")
-    if not any(s["codec_type"] == "audio" for s in data["streams"]):
-        raise RuntimeError("This file has no audio track, so there is nothing to transcribe.")
+    has_audio = any(s["codec_type"] == "audio" for s in data["streams"])
     w, h = int(v["width"]), int(v["height"])
     if w * h > 3840 * 2160 or w < 16 or h < 16:
         raise RuntimeError("This video's resolution isn't supported (4K is the largest).")
     rot = str((v.get("side_data_list") or [{}])[0].get("rotation", "0"))
     if rot.lstrip("-") in ("90", "270"):
         w, h = h, w
-    return {"width": w, "height": h, "duration": float(data["format"]["duration"])}
+    return {"width": w, "height": h, "duration": float(data["format"]["duration"]), "has_audio": has_audio}
 
 
 def extract_audio(src: Path, wav: Path):

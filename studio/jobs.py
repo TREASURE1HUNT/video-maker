@@ -12,6 +12,8 @@ import traceback
 import uuid
 from pathlib import Path
 
+import numpy as np
+
 from . import accounts, brain, config, creators, ctx, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, topic_route, transcribe, usage
 
 class _FairQueue:
@@ -549,6 +551,7 @@ def render_one(job, clip, words):
         postroll_id = opts.get("postroll_id", "")
         if re.fullmatch(r"[0-9a-f]{32}", postroll_id):
             local["postroll_path"] = config.user_dir(job["user"]) / "ad-inserts" / (postroll_id + ".video")
+        local["has_audio"] = job.get("source_has_audio", True)
         near = _caption_words(job, clip, words, off) if clip.get("captions", True) else []
         out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"])
         clip.update(out, status="done", version=clip.get("version", 0) + 1, error=None)
@@ -599,7 +602,11 @@ def _wait_for_clips(job, futures, began, workers):
         still = []
         for f, clip in left:
             if f.done():
-                f.result()
+                try:
+                    f.result()
+                except Exception as error:
+                    clip.update(status="error", error=safe.friendly(error, 300))
+                    save(job)
                 continue
             t = began.get(clip["id"])
             if (t and time.time() - t > CLIP_MINUTES * 60) or (not t and given_up >= workers):
@@ -774,13 +781,15 @@ def _run_job(job):
         _set(job, status="running", stage="Picking up where it stopped", error=None)
     else:
         _set(job, status="running", stage="Getting the audio", progress=0.03, error=None, clips=[], ai={}, done_blocks=0)
+    local_info = media.probe(Path(src["path"])) if src["type"] == "file" else None
+    silent = local_info is not None and not local_info["has_audio"]
     speech = o.get("lang") if fetch_model.known(o.get("lang")) else fetch_model.DEFAULT   # the language spoken
-    if speech == fetch_model.DEFAULT and not transcribe.model_ready() and not transcribe.REMOTE:
+    if not silent and speech == fetch_model.DEFAULT and not transcribe.model_ready() and not transcribe.REMOTE:
         _set(job, stage="Getting the speech model (one time, about 480 MB)")
         fetch_model.ensure()
         _set(job, stage="Getting the audio")
     could_borrow = src["type"] == "url" and config.YT_TRANSCRIPT and media.is_youtube(src["url"])
-    if speech != fetch_model.DEFAULT and not transcribe.REMOTE and not could_borrow and fetch_model.status(speech) == "missing":
+    if not silent and speech != fetch_model.DEFAULT and not transcribe.REMOTE and not could_borrow and fetch_model.status(speech) == "missing":
         fetch_model.ensure(speech, start=False)      # says what to do, before any time is spent on the download
     fetch = ThreadPoolExecutor(1)
     video = None
@@ -811,22 +820,27 @@ def _run_job(job):
         audio_file = media.download_audio(src["url"], d, got)
     else:
         pieces, audio_file = False, Path(src["path"])
-        info = media.probe(audio_file)
+        info = local_info
         if info["duration"] > config.MAX_VIDEO_HOURS * 3600:
             raise RuntimeError(f"That video is longer than {config.MAX_VIDEO_HOURS:g} hours, which is the limit.")
-        _set(job, source_path=str(audio_file), width=info["width"], height=info["height"], duration=info["duration"])
+        _set(job, source_path=str(audio_file), width=info["width"], height=info["height"], duration=info["duration"], source_has_audio=info["has_audio"])
         if not job.get("thumb") and media.save_thumb(d, video=audio_file):
             _set(job, thumb=True)
-    wav = d / "audio.wav"
-    media.extract_audio(audio_file, wav)
-    audio = media.load_audio(wav)
-    media.discard_temp_file(wav)
-    if src["type"] == "url":
-        media.discard_temp_file(audio_file)
+    if silent:
+        audio = np.zeros(round(job["duration"] * 16000), dtype=np.int16)
+    else:
+        wav = d / "audio.wav"
+        media.extract_audio(audio_file, wav)
+        audio = media.load_audio(wav)
+        media.discard_temp_file(wav)
+        if src["type"] == "url":
+            media.discard_temp_file(audio_file)
     if not job["duration"]:
         job["duration"] = len(audio) / 16000
     lo = int((o["range_start"] or 0) * 16000)
     hi = min(len(audio), int(o["range_end"] * 16000)) if o["range_end"] else len(audio)
+    if hi <= lo:
+        raise ValueError("Выбранный диапазон не содержит видео. Проверьте начало и конец в параметрах.")
     span = (hi - lo) / 16000
     db = media.loudness_per_second(audio[lo:hi])
 
@@ -896,7 +910,7 @@ def _run_job(job):
     # for the language YouTube says was spoken (English always; others once they are downloaded).
     yt_code = (yt[1].lower().split("-")[0] if yt else "")
     yt_model = yt_code if fetch_model.known(yt_code) and (yt_code == fetch_model.DEFAULT or fetch_model.ready(yt_code)) else ""
-    if not yt and speech != fetch_model.DEFAULT and not transcribe.REMOTE and not fetch_model.ready(speech):
+    if not silent and not yt and speech != fetch_model.DEFAULT and not transcribe.REMOTE and not fetch_model.ready(speech):
         if fetch_model.state[speech]["doing"]:
             _set(job, stage=f"Waiting for the {fetch_model.label(speech)} speech model to finish downloading")
         fetch_model.ensure(speech, start=False)      # waits for a download already running, else says what to do
@@ -939,7 +953,9 @@ def _run_job(job):
             continue                      # transcribed and checked by the AI before the restart
         shift = a / 16000
         where = f" (minute {round((a - lo) / 16000 / 60)} of {round(span / 60)})" if len(blocks) > 1 else ""
-        if yt:
+        if silent:
+            bw = []
+        elif yt:
             _set(job, stage="Reading the transcript" + where)
             bw = [dict(w, s=round(w["s"] - shift, 2), e=round(w["e"] - shift, 2)) for w in yt[0] if a / 16000 <= w["s"] < b / 16000]
         else:
@@ -1032,12 +1048,17 @@ def _run_job(job):
         _clean_downloaded_sources(job)
     if any(c.get("review_required") for c in clips):
         job["ai"]["note"] = "Черновые клипы созданы там, где ИИ не выбрал отрывки. Они не публикуются автоматически."
-    stage = "Готово" if clips else "Не удалось подобрать отрывки"
+    ready_clips = [c for c in clips if c.get("status") == "done"]
+    if clips and not ready_clips:
+        _set(job, status="error", stage="Не удалось собрать клипы",
+             error=next((c["error"] for c in clips if c.get("error")), "Не удалось собрать ни одного клипа."))
+        return
+    stage = "Готово" if ready_clips else "Не удалось подобрать отрывки"
     _set(job, status="done", stage=stage, progress=1.0, took=round(time.time() - t0))
     try:
         from . import notices
         name = job.get("title") or job["source"].get("name") or "your video"
-        notices.add(job.get("user"), "clips", f"{len(clips)} clip{'s' if len(clips) != 1 else ''} ready" if clips else "Nothing clip-worthy found",
+        notices.add(job.get("user"), "clips", f"{len(ready_clips)} clip{'s' if len(ready_clips) != 1 else ''} ready" if ready_clips else "Nothing clip-worthy found",
                     name, f"/app/creators/{job['creator']}" if job.get("creator") else "/app/videos")
     except Exception:  # noqa: BLE001
         pass
