@@ -73,18 +73,53 @@ def newest() -> str:
     return m.group(1).decode() if m else ""
 
 
-def _what_changed(here: str):
+# Brief Russian notes shipped with this build, still visible without GitHub or after a manual update.
+RELEASE_NOTES = [
+    {"kind": "added", "title": "В уведомлении об обновлении виден список новых функций и исправлений."},
+    {"kind": "added", "title": "Пункт «Что нового» открывает список изменений установленной версии."},
+    {"kind": "fixed", "title": "После перезапуска показывается список именно установленной версии."},
+]
+_CHANGE = re.compile(r"^\s*(?:[-*]\s*)?(Добавлено|Исправлено|Added|Fixed)\s*:\s*(.+)$", re.I)
+_KNOWN = {
+    "acd4603": ("fixed", "Нарезка эфира продолжает работу после обновления; готовые клипы сохраняются."),
+    "eb75bf8": ("fixed", "Предпросмотр Twitch пропускает рекламную заставку и возвращается к эфиру."),
+    "956ac9d": ("added", "Оповещение о новой версии, подтверждение установки и статистика Cloudflare."),
+    "6cf97db": ("fixed", "Нарезка эфира больше не ждёт загрузки модели распознавания речи."),
+    "d392bc8": ("fixed", "Запись переподключается, если поток перестал передавать данные."),
+    "82bb8dd": ("added", "Групповая публикация и разделение нарезаемых видео и готовых клипов."),
+}
+
+
+def _commit_notes(item):
+    sha = str(item.get("sha") or "")[:7]
+    commit = item.get("commit") or {}
+    lines = str(commit.get("message") or "").strip().splitlines()
+    meta = {"sha": sha, "date": str((commit.get("committer") or {}).get("date") or "")[:10]}
+    out = []
+    for line in lines:
+        match = _CHANGE.match(line)
+        if match:
+            kind = "fixed" if match[1].lower() in ("исправлено", "fixed") else "added"
+            out.append(dict(meta, kind=kind, title=match[2].strip()[:240]))
+    if out:
+        return out
+    if sha in _KNOWN:
+        kind, title = _KNOWN[sha]
+    else:
+        title = lines[0][:140] if lines else ""
+        kind = ("added" if re.match(r"^(?:add|feat\b)", title, re.I)
+                else "fixed" if re.match(r"^(?:fix\b|repair\b)", title, re.I) else "other")
+    return [dict(meta, kind=kind, title=title)] if title else []
+
+
+def _what_changed(here: str, top: str):
     """(how many commits newer, their first lines, newest first), or None if GitHub's API will not say right now."""
-    r = httpx.get(f"https://api.github.com/repos/{REPO}/compare/{here}...{BRANCH}", timeout=20,
+    r = httpx.get(f"https://api.github.com/repos/{REPO}/compare/{here}...{top}", timeout=20,
                   headers={"Accept": "application/vnd.github+json", **UA})
     if r.status_code != 200:
         return None
     d = r.json()
-    notes = []
-    for c in reversed(d.get("commits") or []):
-        msg = str((c.get("commit") or {}).get("message") or "").strip().splitlines()
-        notes.append({"sha": str(c.get("sha") or "")[:7], "title": (msg[0] if msg else "")[:140],
-                      "date": str(((c.get("commit") or {}).get("committer") or {}).get("date") or "")[:10]})
+    notes = [note for c in reversed(d.get("commits") or []) for note in _commit_notes(c)]
     return int(d.get("ahead_by") or 0), notes[:20]
 
 
@@ -108,7 +143,7 @@ def check(force: bool = False):
         if top != _state["seen"] or _state["notes"] is None:      # a commit not seen before: ask what it brought, once
             _state["seen"] = top
             try:
-                _state["notes"] = _what_changed(here)
+                _state["notes"] = _what_changed(here, top)
             except Exception:  # noqa: BLE001
                 _state["notes"] = None
         got = _state["notes"]

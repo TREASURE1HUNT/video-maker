@@ -895,7 +895,9 @@ dialog[open]{animation:fadein .16s ease}
 [data-theme="dark"] .btn.primary:hover{border-color:#ff9a4c}
 [data-theme="dark"] .step .n{background:var(--bg);color:var(--text)}
 [data-theme="dark"] .range label:focus-within{border-color:var(--brand)}
-#updateNotice{width:min(430px,calc(100vw - 30px));margin:auto}
+#updateNotice,#releaseNotes{width:min(460px,calc(100vw - 30px));margin:auto}
+.release-changes{display:grid;gap:10px;max-height:225px;overflow:auto}
+.release-changes section{display:grid;gap:4px}.release-changes ul{max-height:none;overflow:visible}
 #updateNotice::backdrop{background:rgba(0,0,0,.42)}
 .update-notice-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 /* Hallmark: per-video routing workspace, using the existing clip maker tokens.
@@ -957,6 +959,7 @@ html,body{overflow-x:clip}
 <dialog id="bulkpostdlg" aria-labelledby="bulkposttitle"></dialog>
 <dialog id="formdlg"></dialog>
 <dialog id="updateNotice" aria-labelledby="updateNoticeTitle"></dialog>
+<dialog id="releaseNotes" aria-labelledby="releaseNotesTitle"></dialog>
 <input type="file" id="file" accept="video/*" multiple hidden>
 <div id="toasts" role="status" aria-live="polite"></div>
 <div class="pop" id="bellpop" role="dialog" aria-label="Уведомления" hidden></div>
@@ -1584,7 +1587,7 @@ function openAcct() {
   const u = S.status.user;
   const on = S.status.accounts !== false;
   p.innerHTML = `${on ? `<div class="who2"><b>${esc(u.name)}</b><span>${esc(u.email)}</span></div>` : ""}
-    <button data-act="go" data-v="settings">${ic("cog")}Настройки</button><button data-act="go" data-v="usage">${ic("chart")}Использование ИИ</button>${S.status.in_app_update ? '<button data-act="updateapp">' + ic("down") + "Обновить приложение</button>" : ""}<button data-act="tour">${ic("play")}Пройти обзор</button><button data-act="feedback">${ic("chat")}Сообщить о проблеме</button>
+    <button data-act="go" data-v="settings">${ic("cog")}Настройки</button><button data-act="go" data-v="usage">${ic("chart")}Использование ИИ</button>${S.status.in_app_update ? '<button data-act="updateapp">' + ic("down") + "Обновить приложение</button>" : ""}<button data-act="releasenotes">${ic("list")}Что нового</button><button data-act="tour">${ic("play")}Пройти обзор</button><button data-act="feedback">${ic("chat")}Сообщить о проблеме</button>
     ${on ? `<button class="danger" data-act="logout">${ic("signout")}Выйти</button>` : ""}`;
   openPop(p, $("[data-act=acctmenu]"));
 }
@@ -1697,13 +1700,47 @@ function openFeedback(kind = "bug", context = "") {
 }
 let announcedUpdate = "", closedUpdate = "";
 const updatePendingKey = "clipMakerUpdatePending";
+const updateNotesKey = "clipMakerLastRelease";
+function changeList(notes, empty) {
+  const groups = [
+    ["added", "Добавлено"], ["fixed", "Исправлено"], ["other", "Другие изменения"]
+  ];
+  const rows = Array.isArray(notes) ? notes.filter(n => typeof n?.title === "string" && n.title.trim()).slice(0, 20) : [];
+  if (!rows.length) return `<p class="sub">${esc(empty)}</p>`;
+  return `<div class="release-changes">${groups.map(([kind,label]) => {
+    const items = rows.filter(n => (["added", "fixed"].includes(n.kind) ? n.kind : "other") === kind);
+    return items.length ? `<section><h3>${label}</h3><ul>${items.map(n => `<li>${esc(n.title)}</li>`).join("")}</ul></section>` : "";
+  }).join("")}</div>`;
+}
+function installedNotes(build) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(updateNotesKey) || "null");
+    if (saved?.build === build && saved.notes?.length) return saved.notes;
+  } catch {}
+  return S.status.release_notes || [];
+}
+function showReleaseNotes(build, notes, updated = false) {
+  const d = $("#releaseNotes");
+  if (!d || d.open) return;
+  closePops();
+  d.innerHTML = `<form method="dialog" class="dlg upd">
+    <h2 id="releaseNotesTitle">Что нового${build ? " · " + esc(build) : ""}</h2>
+    ${updated ? '<p class="help">Приложение успешно обновилось.</p>' : ""}
+    ${changeList(notes, "Для этой версии список изменений не сохранён.")}
+    <div class="dlg-foot"><button class="btn primary" autofocus>Понятно</button></div>
+  </form>`;
+  d.showModal();
+}
 function announceUpdateResult() {
   try {
     const pending = JSON.parse(sessionStorage.getItem(updatePendingKey) || "null");
     const build = S.status.build;
-    if (!pending || !build || build === pending.from) return;
+    if (!pending || !build || build === pending.from || document.querySelector("dialog[open]")) return;
     sessionStorage.removeItem(updatePendingKey);
+    const notes = pending.target === build && pending.notes?.length ? pending.notes : (S.status.release_notes || []);
+    try { localStorage.setItem(updateNotesKey, JSON.stringify({build, notes})); } catch {}
     toast("Приложение успешно обновилось до версии " + build + ".", "ok");
+    showReleaseNotes(build, notes, true);
   } catch {}
 }
 function announceUpdate() {
@@ -1717,6 +1754,7 @@ function announceUpdate() {
     <div class="update-notice-head"><h2 id="updateNoticeTitle">Обнови приложение мудак</h2>
       <button class="btn sm icon ghost" value="later" title="Закрыть" aria-label="Закрыть">${ic("x")}</button></div>
     <p class="help">Доступна версия <b>${esc(up.latest)}</b>. Настройки и клипы останутся в хранилище.</p>
+    ${changeList(up.notes, "Подробности пока недоступны. Номер версии показан выше.")}
     <div class="dlg-foot"><button class="btn" value="later">Позже</button>
       <button class="btn primary" value="install">${S.status.in_app_update ? "Обновить" : "Как обновить"}</button></div></form>`;
   d.returnValue = "later";
@@ -1752,7 +1790,7 @@ async function installAppUpdate() {
       if (result.state !== "running") throw new Error("Обновление не запустилось. Проверьте .venv/clip-maker-update.log в папке приложения.");
       toast("Проверяем обновление. Не закрывайте вкладку.", "ok");
       const instance = result.instance;
-      try { sessionStorage.setItem(updatePendingKey, JSON.stringify({from: result.build || S.status.build || ""})); } catch {}
+      try { sessionStorage.setItem(updatePendingKey, JSON.stringify({from: result.build || S.status.build || "", target: S.status.update?.latest, notes: (S.status.update?.notes || []).slice(0, 20)})); } catch {}
       const deadline = Date.now() + 300000;
       while (Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 1500));
@@ -1780,7 +1818,7 @@ function updateHow() {
     <h2>Доступно обновление clip maker</h2>
     <p class="help">Текущая версия: <b>${esc(up.current)}</b>. Новая версия: <b>${esc(up.latest)}</b>.</p>
     <p class="help">Завершите обработку клипов, откройте <code>Update-video-maker.cmd</code> в установленной папке и подтвердите перезапуск. Папка с клипами, подключённые аккаунты и настройки ИИ остаются на месте.</p>
-    ${up.notes.length ? `<ul>${up.notes.map(n => `<li>${esc(n.title)}</li>`).join("")}</ul>` : ""}
+    ${changeList(up.notes, "Список изменений пока недоступен.")}
     <p><a class="lnk" href="${esc(up.url)}" target="_blank" rel="noopener">Изменения на GitHub</a></p>
     <div class="dlg-foot"><button class="btn" value="later">Скрыть до следующей версии</button><button class="btn primary" value="ok">Понятно</button></div></form>`;
   d.onclose = () => {
@@ -4338,6 +4376,7 @@ document.addEventListener("click", async (e) => {
     }
     if (a === "updateapp") return await installAppUpdate();
     if (a === "updhow") return updateHow();
+    if (a === "releasenotes") return showReleaseNotes(S.status.build, installedNotes(S.status.build));
     if (a === "updlater") {
       try {
         localStorage.setItem("peakcut_update_seen", ((_j = S.status.update) == null ? void 0 : _j.latest) || "");
