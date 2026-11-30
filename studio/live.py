@@ -63,11 +63,19 @@ class _Quiet:
     def error(self, m): pass
 
 
+def transient_connection(error):
+    return bool(re.search(r"10054|connection reset|timed out|\b50[234]\b|remote end closed", str(error), re.I))
+
+
+CONNECTION_ERROR = ("Сервис трансляций разорвал соединение или не ответил. "
+                    "Если эфир ещё идёт, повторите запись.")
+
+
 def resolve(url: str) -> dict:
     """Ask yt-dlp for the stream's playable address. Raises NotLive if the channel is offline."""
     import yt_dlp
     opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "logger": _Quiet(),
-            "format": "b[height<=720]/bv*[height<=720]+ba/b", **media.cookie_opts()}
+            "socket_timeout": 15, "format": "b[height<=720]/bv*[height<=720]+ba/b", **media.cookie_opts()}
     if media.is_youtube(url) and media.youtube_paused():
         raise NotLive(media.YT_BLOCKED)
     try:
@@ -242,10 +250,10 @@ class Session:
                 info = resolve(url)
             except NotLive as e:
                 fails += 1
-                transient = any(mark in str(e).lower() for mark in ("10054", "connection reset", "timed out", "503", "remote end closed"))
+                transient = transient_connection(e)
                 if fails >= 3 or (self.samples == 0 and not transient):
                     if self.samples == 0:
-                        self.job["error"] = "Не удалось начать запись: " + str(e)
+                        self.job["error"] = "Не удалось начать запись: " + (CONNECTION_ERROR if transient else media_safe(e))
                     break
                 self.job["stage"] = f"Переподключаемся к эфиру ({fails}/3)"
                 jobs.save(self.job)
@@ -494,7 +502,9 @@ class Session:
             self.spikes += 1
 
     def _without_ai(self):
-        return self.job["options"].get("no_ai", False) or not config.ai_ready()
+        from . import fetch_model
+        return (self.job["options"].get("no_ai", False) or not config.ai_ready()
+                or not transcribe.REMOTE and not fetch_model.ready(self.job.get("lang") or fetch_model.DEFAULT))
 
     def _continuous_segments(self):
         with self.lock:
@@ -844,7 +854,7 @@ class Session:
             if not busy:
                 time.sleep(2)
         failed = bool(self.job.get("error")) and not started
-        self.job.update(status="error" if failed else "done", stage="Could not record" if failed else self.end_note)
+        self.job.update(status="error" if failed else "done", stage="Не удалось записать эфир" if failed else self.end_note)
         jobs.save(self.job)
         creators.log(cid, f"Recording finished ({self.end_note.lower()}): {len(self.job['clips'])} clips, "
                           f"{round(self.samples / SR / 60)} min" if not failed else f"Recording failed: {self.job['error']}")
@@ -956,12 +966,13 @@ def start_session(creator: dict, url=None, options=None) -> dict:
     if tools.missing():
         raise ValueError(tools.HELP)
     lang = creator.get("lang") if fetch_model.known(creator.get("lang")) else fetch_model.DEFAULT
-    if not (options or {}).get("no_ai") and config.ai_ready() and lang != fetch_model.DEFAULT and not transcribe.REMOTE and not fetch_model.ready(lang):
-        raise ValueError(f"This creator speaks {fetch_model.label(lang)}, and its speech model isn't on this computer "
-                         "yet. Add it in Settings → Speech models (an admin can do this), then start recording again.")
     job = jobs.create({"type": "live", "url": url, "name": f"{creator['name']} live"}, options or {}, enqueue=False,
                       creator=creator["id"], kind="live")
-    job.update(status="live", stage="Connecting to the stream", lang=lang)
+    missing_speech = not transcribe.REMOTE and not fetch_model.ready(lang)
+    job.update(status="live", stage="Подключаемся к эфиру", lang=lang)
+    if missing_speech and creator["id"]:
+        creators.log(creator["id"], "Запись начата без распознавания речи. Для субтитров установите "
+                     f"модель «{fetch_model.label(lang)}» в настройках.")
     jobs.save(job)
     Session(job, {**creator, "layout": job["options"]["layout"]}).start()
     return job
@@ -1026,7 +1037,7 @@ def _watch_one(c):
     except NotLive:
         pass
     except Exception as e:  # noqa: BLE001
-        creators.log(c["id"], f"Auto-record check failed: {str(e)[-150:]}")
+        creators.log(c["id"], f"Ошибка проверки автозаписи: {CONNECTION_ERROR if transient_connection(e) else media_safe(e)}")
 
 
 def watch_loop():

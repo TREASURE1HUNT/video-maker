@@ -1450,12 +1450,11 @@ def start_live_link(body: dict = Body(...)):
                 info = media.info(url)
                 break
             except Exception as error:
-                detail = str(error).lower()
-                if attempt == 2 or not any(mark in detail for mark in ("10054", "connection reset", "timed out", "503")):
+                if attempt == 2 or not live.transient_connection(error):
                     raise
                 time.sleep(2 * (attempt + 1))
     except Exception as e:
-        raise HTTPException(422, "Не удалось открыть эфир: " + safe.friendly(e, 180))
+        raise HTTPException(422, "Не удалось открыть эфир: " + (live.CONNECTION_ERROR if live.transient_connection(e) else safe.friendly(e, 180)))
     finally:
         _lookups.release()
     if not info["is_live"]:

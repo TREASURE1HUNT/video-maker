@@ -400,8 +400,8 @@ img.av{object-fit:cover}
 .nstep>span{font-size:12px;color:var(--faint)}
 .nstep .ctl{display:flex;align-items:center;gap:6px}
 .nstep .ctl button{flex:none;width:28px;height:28px;border-radius:8px;border:0;background:var(--muted);color:var(--text);display:grid;place-items:center;cursor:pointer;transition:background-color .15s ease,color .15s ease}
-.composer.compact .nstep .ctl button{background:#fff}
-.nstep .ctl button:hover,.nstep .ctl button:focus-visible{background:var(--brand);color:#fff}
+.composer.compact .nstep .ctl button{background:var(--bg);border:1px solid var(--line-2);color:var(--text)}
+.composer .nstep .ctl button:is(:hover,:focus-visible){background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
 .nstep .ctl button svg{width:14px;height:14px}
 .nstep input,.nstep input:focus{flex:1;min-width:0;height:30px;padding:0;border:0;background:transparent;text-align:center;font-size:20px;font-weight:700;color:var(--surface-ink);-moz-appearance:textfield}
 .nstep input::-webkit-inner-spin-button,.nstep input::-webkit-outer-spin-button,.range input::-webkit-inner-spin-button,.range input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
@@ -646,7 +646,7 @@ dialog::backdrop{background:rgba(14,12,11,.42);animation:fadein .16s ease}
 .toast.ok::before{background:#3DDC97}.toast.bad::before{background:#FF6B78}
 .toast .rep{margin-left:auto;border:0;background:rgba(255,255,255,.1);color:#fff;font:inherit;font-size:12px;font-weight:600;padding:3px 9px;border-radius:6px;cursor:pointer;white-space:nowrap}
 .toast .rep:hover{background:rgba(255,255,255,.18)}
-.err .rep{margin-left:8px;border:0;background:transparent;color:inherit;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer;padding:0}
+.err .rep{margin-inline-start:8px;padding:4px 8px;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--bg);color:inherit;font:inherit;font-weight:600;cursor:pointer}.err .rep:hover,.err .rep:focus-visible{border-color:currentColor}
 
 .ntoast{display:flex;gap:12px;align-items:flex-start;width:340px;max-width:calc(100vw - 40px);padding:12px 12px 12px 12px;border-radius:12px;background:#fff;border:1px solid var(--line);color:var(--text);cursor:pointer;text-align:left;
   animation:ntin .35s cubic-bezier(.2,.8,.2,1) both;transition:background-color .15s ease}
@@ -892,7 +892,20 @@ html,body{overflow-x:clip}
 .ad-picker{display:grid;gap:8px;min-width:0;padding:12px;border:1px dashed var(--line-2);border-radius:var(--r);background:var(--muted);color:var(--text);cursor:pointer;overflow-wrap:anywhere}
 .ad-picker:hover,.ad-picker:focus-within{border-color:var(--brand)}
 .ad-picker small{color:var(--dim)}
-.ad-picker input{max-width:100%;font:inherit}
+.ad-picker{position:relative}
+.ad-picker input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.ad-file-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--dim);font-size:13px}
+.ad-file-row b{padding:8px 12px;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--bg);color:var(--text)}
+.ad-picker:is(:hover,:focus-within) .ad-file-row b{border-color:var(--brand);color:var(--text)}
+.composer :is(button,input,select,textarea):focus-visible,.ad-picker:focus-within{outline:2px solid var(--brand);outline-offset:2px}
+.composer input[type=checkbox]{accent-color:var(--brand)}
+.composer :is(.tile-o,.seg button){border:1px solid transparent}
+.composer :is(.tile-o,.seg button)[aria-pressed=true]{border-color:var(--brand)}
+.composer .range label{border:1px solid var(--line-2);color:var(--dim)}
+.composer .range label:focus-within{border-color:var(--brand)}
+.composer .range input::placeholder{color:var(--dim);opacity:1}
+.lay-prev.gameplay .ph::after{content:"";position:absolute;right:2px;bottom:3px;width:12px;height:9px;border:1px solid #ffd4af;border-radius:2px;background:#503020}
+@media(max-width:480px){.composer .nsteps{grid-template-columns:1fr}.composer .range{flex-wrap:wrap}.composer .range label{min-width:105px}}
 .ad-picker input::file-selector-button{margin-inline-end:8px;padding:8px 12px;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--bg);color:var(--text);font:inherit;cursor:pointer}
 .topic-route{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px 12px;padding:8px 12px 12px;margin-bottom:8px;border-bottom:1px solid var(--line);text-align:left}
 .topic-route .route-summary{grid-column:1/-1;overflow-wrap:anywhere}
@@ -1038,6 +1051,11 @@ async function api(path, opt) {
 }
 const send = (path, body, method = "POST") => api(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body != null ? body : {}) });
 function ruNotice(message) {
+  const msg = String(message ?? "");
+  if (/^(?:Could not start recording|Не удалось (?:начать запись|открыть эфир))/i.test(msg) && /10054|connection reset/i.test(msg))
+    return "Сервис трансляций разорвал соединение. Если эфир ещё идёт, нажмите «Повторить запись» или снова «Нарезать эфир».";
+  if (/^Auto-record check failed:.*speech model/i.test(msg))
+    return "При автозаписи не нашлась модель распознавания речи. Для русских субтитров установите её в разделе «Настройки → Модели распознавания речи».";
   return String(message != null ? message : "").replace(/(.+?) refused the key\. Paste a working key under Settings, AI\./i, "$1 отклонил ключ. Укажите действующий ключ в разделе «Настройки → ИИ».").replace(/^(\d+) clips? ready$/i, "Готово клипов: $1").replace(/^Nothing clip-worthy found$/i, "Подходящих моментов для клипов не найдено").replace(/^Recording failed for (.*?): /i, "Ошибка записи ($1): ").replace(/^Recording finished for (.*?): (\d+) clips?,/i, "Запись завершена ($1): клипов — $2,").replace(/^(.+) went live on (.+), recording started\.$/i, "$1 вышел в эфир на $2. Запись началась.").replace(/^Post failed on (.+?): /i, "Ошибка публикации ($1): ");
 }
 function toast(msg, kind = "") {
@@ -1799,7 +1817,7 @@ function drawAdd(variant) {
   var _a, _b, _c, _d, _e;
   const c = creator();
   $("#add").innerHTML = `<form class="composer ${variant === "hero" ? "big" : "compact"}" id="addform">
-    <div class="composer-input">${ic("link")}<input id="url" placeholder="Paste a YouTube, Twitch or Kick video link" autocomplete="off" aria-label="Video link"></div>
+    <div class="composer-input">${ic("link")}<input id="url" placeholder="Вставьте ссылку на видео YouTube, Twitch или Kick" autocomplete="off" aria-label="Ссылка на видео"></div>
     <div class="att" id="att"><div><div class="att-in" id="attIn"></div></div></div>
     <div class="composer-bar">
       <button type="button" class="chip" data-act="pickfile">${ic("up")}Загрузить видео</button>
@@ -1819,11 +1837,11 @@ function drawAdd(variant) {
       <fieldset class="ob wide insert-options"><legend class="ot">Вставки</legend>
         <label class="ck"><input type="checkbox" id="o_inserts" aria-controls="o_mid_fields"> Добавить вставку внутри клипа</label>
         <div class="insert-fields" id="o_mid_fields" hidden>
-          <label class="ad-picker"><span>Вставка внутри клипа</span><small>MP4, MOV, MKV или WEBM. До 50 МБ</small><input id="o_adfile" type="file" accept=".mp4,.mov,.mkv,.webm"></label>
+          <label class="ad-picker"><span>Вставка внутри клипа</span><small>MP4, MOV, MKV или WEBM. До 50 МБ</small><input id="o_adfile" type="file" accept=".mp4,.mov,.mkv,.webm"><span class="ad-file-row" aria-hidden="true"><b>Выбрать файл</b><span data-ad-filename>Файл не выбран</span></span></label>
           <label class="f">Позиция вставки (% от длительности клипа)<input id="o_adposition" type="number" min="10" max="90" step="1" value="50"></label>
         </div>
         <div class="insert-fields">
-          <label class="ad-picker"><span>Постролл — видео в конце клипа</span><small>Необязательно. До 30 секунд и 50 МБ.</small><input id="o_postroll" type="file" accept=".mp4,.mov,.mkv,.webm"></label>
+          <label class="ad-picker"><span>Постролл — видео в конце клипа</span><small>Необязательно. До 30 секунд и 50 МБ.</small><input id="o_postroll" type="file" accept=".mp4,.mov,.mkv,.webm"><span class="ad-file-row" aria-hidden="true"><b>Выбрать файл</b><span data-ad-filename>Файл не выбран</span></span></label>
           <div class="ad-progress" id="o_adprogress" hidden><span role="status"></span><progress aria-label="Загрузка рекламного ролика" max="100" hidden></progress></div>
         </div>
         <p class="sub">Вставка внутри клипа идёт поверх стоп-кадра. Постролл проигрывается отдельным финальным фрагментом после клипа. Можно выбрать один вариант или оба.</p>
@@ -1847,7 +1865,7 @@ function drawAdd(variant) {
         <button type="button" data-seg="o_quality" data-v="1080" aria-pressed="false">1080p<small>Чётче, примерно вдвое медленнее</small></button></div></div>
       <div class="ob"><div class="ot">Фрагмент видео</div><div class="range">
         <label>С<input id="o_from" type="number" min="0" placeholder="начало" aria-label="С какой минуты">мин</label>${ic("arrowr")}
-        <label>До<input id="o_to" type="number" min="0" placeholder="конец" aria-label="Up to minute">мин</label></div></div>
+        <label>До<input id="o_to" type="number" min="0" placeholder="конец" aria-label="До какой минуты">мин</label></div></div>
     </div></div></form>`;
   drawAtt();
 }
@@ -1889,9 +1907,9 @@ function picker(id, aria, items, val) {
 }
 function stepper(id, label, val, min, max, step, unit) {
   return `<div class="nstep"><span>${esc(label)}</span><div class="ctl">
-    <button type="button" data-step="${id}" data-d="-1" aria-label="Less">${ic("minus")}</button>
+    <button type="button" data-step="${id}" data-d="-1" aria-label="Уменьшить: ${esc(label)}">${ic("minus")}</button>
     <input id="${id}" type="number" min="${min}" max="${max}" step="${step}" value="${esc(val)}" aria-label="${esc(label)}">${unit ? `<i>${unit}</i>` : ""}
-    <button type="button" data-step="${id}" data-d="1" aria-label="More">${ic("plus")}</button></div></div>`;
+    <button type="button" data-step="${id}" data-d="1" aria-label="Увеличить: ${esc(label)}">${ic("plus")}</button></div></div>`;
 }
 function choice(id, items, val, disabled = false) {
   const captions = id === "o_style";
@@ -2046,7 +2064,7 @@ function itemRoute(A, id) {
     <label class="f">Тема видео<select data-route-topic><option value="__auto__" ${automatic ? "selected" : ""}>Автоматически (ИИ)</option><option value="" ${item.topic === "" ? "selected" : ""}>Без темы</option>
       ${topics.map((t) => `<option value="${esc(t)}" ${item.topic === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
     <label class="ad-picker"><span>Вставка для этого видео</span><small>${esc(((_a = item.adFile) == null ? void 0 : _a.name) || "Не выбрана — используется общая вставка, если включена")}</small>
-      <input type="file" data-route-ad accept=".mp4,.mov,.mkv,.webm"></label>
+      <input type="file" data-route-ad accept=".mp4,.mov,.mkv,.webm"><span class="ad-file-row" aria-hidden="true"><b>Выбрать файл</b><span data-ad-filename>Файл не выбран</span></span></label>
     ${item.adFile ? '<button type="button" class="btn sm" data-route-clear>Без своей вставки</button>' : ""}
     <label class="ck"><input type="checkbox" data-route-auto ${A.autopost && item.auto !== false ? "checked" : ""} ${(!A.autopost || (automatic ? !autoDestinations : !item.topic || !destinations.length)) ? "disabled" : ""}> Автопубликация по теме</label>
     <small class="sub route-summary">${esc(summary)}</small></div>`;
@@ -2161,7 +2179,7 @@ function drawAtt() {
   }, { once: true }));
   (_a = $("#att")) == null ? void 0 : _a.classList.toggle("has", !!h);
   const u = $("#url");
-  if (u) u.placeholder = A.links.length || A.files.length ? "Paste another link" : "Paste a YouTube, Twitch or Kick video link";
+  if (u) u.placeholder = A.links.length || A.files.length ? "Вставьте ещё одну ссылку" : "Вставьте ссылку на видео YouTube, Twitch или Kick";
   const b = $("#goBtn");
   if (b) {
     b.disabled = A.busy;
@@ -2446,7 +2464,7 @@ async function makeClips() {
     return;
   }
   if (!canGo(A)) {
-    toast(A.note || "Paste a YouTube, Twitch or Kick video link, or add a video file first.", "bad");
+    toast(A.note || "Вставьте ссылку на видео YouTube, Twitch или Kick, or add a video file first.", "bad");
     (_b = $("#url")) == null ? void 0 : _b.focus();
     return;
   }
@@ -2606,6 +2624,7 @@ function jobHtml(j) {
   var _a, _b, _c;
   if (j.status === "live") return liveHtml(j);
   const busy = j.status === "queued" || j.status === "running";
+  const retryRecording = j.kind === "live" && !busy && j.error && j.source.url;
   const liveRequired = j.source.url && (j.live_required || /this link is a live stream/i.test(j.error || ""));
   const who = !creatorId() && j.creator ? (_a = S.creators.find((c) => c.id === j.creator)) == null ? void 0 : _a.name : "";
   const meta = [
@@ -2614,7 +2633,7 @@ function jobHtml(j) {
     j.duration ? fmt(j.duration) + " long" : "",
     j.clips.length ? j.clips.length + (j.clips.length === 1 ? " clip" : " clips") : "",
     j.took ? "made in " + fmt(j.took) : "",
-    j.kind === "live" ? "recording, " + j.stage.toLowerCase() : ""
+    j.kind === "live" ? ruNotice(j.stage) : ""
   ].filter(Boolean).map(esc).join(" · ");
   const pic = j.thumb ? `<img src="/media/${esc(j.id)}/thumb.jpg" alt="" loading="lazy">` : ic(((_b = j.source) == null ? void 0 : _b.type) === "file" ? "film" : "link");
   return `<div class="job-head"><div class="jt"><span class="jthumb">${pic}${j.duration ? `<span class="du">${fmt(j.duration)}</span>` : ""}</span><div style="min-width:0"><h3>${esc(j.title || j.source.name)}</h3><p class="sub">${meta}${j.topic_detected ? ` · Тема (ИИ): ${esc(j.topic_detected)}` : ""}</p></div></div>
@@ -2625,8 +2644,8 @@ function jobHtml(j) {
     ${busy ? `<div class="bar"><i style="width:${Math.round(j.progress * 100)}%"></i></div><p class="sub">${esc(j.stage)} · ${Math.round(j.progress * 100)}%</p>` : ""}
     ${j.status === "done" && !j.clips.length ? `<p class="sub">${esc(j.stage)}</p>` : ""}
     ${j.status === "error" && j.auto_resume_at ? `<p class="sub">${esc(j.stage)} Готовые клипы останутся на месте.</p>` : ""}
-    ${j.kind === "video" && j.status === "error" && (!j.clips.some(c => c.status === "done") || j.done_blocks > 0) ? `<div class="row"><button class="btn sm" type="button" data-act="${liveRequired ? "retrylive" : "retryjob"}" data-j="${esc(j.id)}">${liveRequired ? "Нарезать эфир" : j.clips.some(c => c.status === "done") ? "Продолжить нарезку" : "Повторить нарезку"}</button></div>` : ""}
-    ${j.error ? `<div class="err">${esc(liveRequired ? "Это прямой эфир. Начните запись, чтобы нарезать клипы во время трансляции." : j.error)}${/Нет связи с сервисом ИИ/i.test(j.error) ? ` <a class="lnk" href="/app/settings/ai">Настройки ИИ</a>` : ""}<button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source.name || "") + " | " + j.error)}">Пожаловаться</button></div>` : ""}${((_c = j.ai) == null ? void 0 : _c.note) ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}
+    ${(retryRecording || j.kind === "video" && j.status === "error" && (!j.clips.some(c => c.status === "done") || j.done_blocks > 0)) ? `<div class="row"><button class="btn sm" type="button" data-act="${retryRecording || liveRequired ? "retrylive" : "retryjob"}" data-j="${esc(j.id)}">${retryRecording ? "Повторить запись" : liveRequired ? "Нарезать эфир" : j.clips.some(c => c.status === "done") ? "Продолжить нарезку" : "Повторить нарезку"}</button></div>` : ""}
+    ${j.error ? `<div class="err">${esc(liveRequired ? "Это прямой эфир. Начните запись, чтобы нарезать клипы во время трансляции." : ruNotice(j.error))}${/Нет связи с сервисом ИИ/i.test(j.error) ? ` <a class="lnk" href="/app/settings/ai">Настройки ИИ</a>` : ""}<button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source.name || "") + " | " + j.error)}">Пожаловаться</button></div>` : ""}${((_c = j.ai) == null ? void 0 : _c.note) ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}
     ${j.clips.length ? `<div class="grid">${j.clips.map((c) => clipHtml(j, c)).join("")}</div>` : ""}`;
 }
 const sel = () => S.sel = S.sel || /* @__PURE__ */ new Set();
@@ -2798,10 +2817,10 @@ function drawCreatorForm() {
         <fieldset class="ob insert-options" style="margin-top:16px"><legend class="ot">Вставки автора</legend>
           <p class="sub">Используются в новых клипах из видео и эфиров этого автора. Форматы MP4, MOV, MKV, WEBM — до 30 секунд и 50 МБ.</p>
           <div class="insert-fields">
-            <label class="ad-picker"><span>Вставка внутри клипа</span><small>${c.ad_id ? "Файл сохранён. Можно выбрать другой." : "Файл не выбран."}</small><input type="file" id="creator_midroll" accept=".mp4,.mov,.mkv,.webm"></label>
+            <label class="ad-picker"><span>Вставка внутри клипа</span><small>${c.ad_id ? "Файл сохранён. Можно выбрать другой." : "Файл не выбран."}</small><input type="file" id="creator_midroll" accept=".mp4,.mov,.mkv,.webm"><span class="ad-file-row" aria-hidden="true"><b>Выбрать файл</b><span data-ad-filename>Файл не выбран</span></span></label>
             ${c.ad_id ? '<label class="ck"><input type="checkbox" id="creator_midroll_remove">Удалить сохранённую вставку</label>' : ""}
             <label class="f">Позиция вставки (%)<input data-k="ad_position" type="number" min="10" max="90" value="${c.ad_position || 50}"></label>
-            <label class="ad-picker"><span>Постролл — видео в конце клипа</span><small>${c.postroll_id ? "Файл сохранён. Можно выбрать другой." : "Файл не выбран."}</small><input type="file" id="creator_postroll" accept=".mp4,.mov,.mkv,.webm"></label>
+            <label class="ad-picker"><span>Постролл — видео в конце клипа</span><small>${c.postroll_id ? "Файл сохранён. Можно выбрать другой." : "Файл не выбран."}</small><input type="file" id="creator_postroll" accept=".mp4,.mov,.mkv,.webm"><span class="ad-file-row" aria-hidden="true"><b>Выбрать файл</b><span data-ad-filename>Файл не выбран</span></span></label>
             ${c.postroll_id ? '<label class="ck"><input type="checkbox" id="creator_postroll_remove">Удалить сохранённый постролл</label>' : ""}
           </div>
         </fieldset></div>
@@ -2861,7 +2880,7 @@ async function saveCreator(quiet) {
 }
 function drawLog() {
   const c = creator();
-  put($("#clog"), c && c.log.length ? `<div class="card"><div class="log">${c.log.map((l) => `<div><time>${when(l.t)}</time><span>${esc(l.msg)}</span></div>`).join("")}</div></div>` : `<div class="empty"><img src="/brand/video-maker.png" alt=""><b>Пока ничего не произошло</b>Здесь появятся записи, клипы и публикации автора.</div>`);
+  put($("#clog"), c && c.log.length ? `<div class="card"><div class="log">${c.log.map((l) => `<div><time>${when(l.t)}</time><span>${esc(ruNotice(l.msg))}</span></div>`).join("")}</div></div>` : `<div class="empty"><img src="/brand/video-maker.png" alt=""><b>Пока ничего не произошло</b>Здесь появятся записи, клипы и публикации автора.</div>`);
 }
 async function loadOverview() {
   try {
@@ -3645,6 +3664,8 @@ function syncCaptionStyle(toggle) {
 document.addEventListener("change", async (e) => {
   var _a;
   const t = e.target;
+  const adName = t.matches('.ad-picker input[type="file"]') && t.parentElement.querySelector("[data-ad-filename]");
+  if (adName) adName.textContent = t.files[0]?.name || "Файл не выбран";
   if (t.id === "o_creator") {
     const toggle = $("#o_captions"), c = S.creators.find((c2) => c2.id === t.value);
     if (!toggle.dataset.overridden) {
@@ -3802,7 +3823,7 @@ document.addEventListener("click", async (e) => {
     if (a === "pickfile") return $("#file").click();
     if (a === "addmore") {
       const u = $("#url");
-      return u && !u.value ? (u.focus(), toast("Paste another link, or drop a file anywhere on the box.")) : $("#file").click();
+      return u && !u.value ? (u.focus(), toast("Вставьте ещё одну ссылку, or drop a file anywhere on the box.")) : $("#file").click();
     }
     if (a === "closedlg") return $("#clipdlg").close();
     if (a === "openclip") return openClip(d.j, d.c);
@@ -3933,7 +3954,7 @@ document.addEventListener("click", async (e) => {
       if (!j || !j.source.url) return;
       b.disabled = true;
       try {
-        await send("/api/live/start", {url:j.source.url, creator:j.creator, layout:j.options && j.options.layout, no_ai:!!(j.options && j.options.no_ai)});
+        await send("/api/live/start", {url:j.source.url, creator:j.creator, layout:j.options && j.options.layout, no_ai:!!j.options?.no_ai, facecam_corner:j.options?.facecam_corner, autopost:!!j.options?.topic_autopost && !j.options?.autopost_disabled});
         toast("Запись эфира началась.", "ok");
         await tick();
       } finally {
