@@ -115,10 +115,29 @@ def topic_targets(topic, rows):
 
 
 def on_clip_ready(job, clip):
-    if clip.get("review_required") or job.get("retry_without_posting") or job.get("options", {}).get("no_ai"):
+    if job.get("retry_without_posting"):
         return
-    """Called once when a clip first finishes rendering."""
     opts = job.get("options", {})
+    if clip.get("local_selection"):
+        if opts.get("autopost_disabled") is not False:
+            return
+        if opts.get("topic") or opts.get("topic_auto"):
+            if not opts.get("topic_autopost"):
+                return
+            topic = opts.get("topic") or topic_route.detect_local(job.get("title"))
+            if topic:
+                ids = topic_targets(topic, accounts.list_accounts())
+                if ids:
+                    enqueue(job, clip, ids)
+                return
+        creator = creators.get(job["creator"])
+        if creator:
+            ids = [aid for aid in creator["accounts"] if (accounts.get(aid) or {}).get("platform") in ("youtube","instagram")]
+            if ids:
+                enqueue(job, clip, ids)
+        return
+    if clip.get("review_required") or opts.get("no_ai"):
+        return
     topic = opts.get("topic")
     if not topic and opts.get("topic_auto"):
         if job.get("kind") == "live" and "topic_detected" not in job:

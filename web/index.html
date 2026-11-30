@@ -1814,7 +1814,8 @@ function drawAdd(variant) {
       <button class="btn primary" id="goBtn">${ic("scissors")}Сделай клипы</button></div>
     </div>
     <div class="composer-opts" inert><div class="og">
-      <label class="ck ob wide"><input type="checkbox" id="o_no_ai"> Нарезать без ИИ <small>Черновые клипы без автопубликации</small></label>
+      <label class="f ob wide">Веб-камера для режима «Игра и веб-камера»<select id="o_facecam_corner">${opts(FACECAM_CORNERS,"auto")}</select><small>Если камера не распознаётся, укажите её угол в исходном кадре.</small></label>
+      <label class="ck ob wide"><input type="checkbox" id="o_no_ai"> Нарезать без ИИ <small>Для публикации включите «Автопостинг» и выберите направление</small></label>
       <fieldset class="ob wide insert-options"><legend class="ot">Вставки</legend>
         <label class="ck"><input type="checkbox" id="o_inserts" aria-controls="o_mid_fields"> Добавить вставку внутри клипа</label>
         <div class="insert-fields" id="o_mid_fields" hidden>
@@ -1850,6 +1851,7 @@ function drawAdd(variant) {
     </div></div></form>`;
   drawAtt();
 }
+const FACECAM_CORNERS = {auto:"Автоматически","top-left":"Слева сверху","top-right":"Справа сверху","bottom-left":"Слева снизу","bottom-right":"Справа снизу"};
 const LAYOUT_SHORT = { blur: "Размытый фон", zoom: "Приближение", crop: "На весь экран", left: "По левому краю", right: "По правому краю", fit: "Чёрные поля", split: "Разделённый экран", gameplay: "Игра и веб-камера" };
 const LANG_NATIVE = { ar: "العربية" };
 const speechLangs = () => S.status.speech || { en: { label: "English", state: "ready", size_mb: 0 } };
@@ -1967,7 +1969,8 @@ function jobOptions() {
   };
   const o = {
     no_ai: $("#o_no_ai").checked,
-    autopost_disabled: !$("#o_autopost").checked || $("#o_no_ai").checked,
+    autopost_disabled: !$("#o_autopost").checked,
+    facecam_corner: $("#o_facecam_corner").value,
     max_clips: n("#o_max"),
     min_len: n("#o_min"),
     max_len: n("#o_maxlen"),
@@ -2492,7 +2495,7 @@ async function makeClips() {
     drawAtt();
     try {
       if (l.info && l.info.is_live && /^https?:\/\/(?:[^/]+\.)?(?:twitch\.tv|youtube\.com|youtu\.be)\//i.test(l.url)) {
-        await send("/api/live/start", {url:l.url, creator:who, layout:opts2.layout, no_ai:opts2.no_ai, autopost:!opts2.autopost_disabled});
+        await send("/api/live/start", {url:l.url, creator:who, layout:opts2.layout, facecam_corner:opts2.facecam_corner, no_ai:opts2.no_ai, autopost:!opts2.autopost_disabled});
       } else {
         await send("/api/jobs", { url: l.url, options: await itemOptions(l, opts2), creator: who });
       }
@@ -3437,6 +3440,7 @@ function drawClipDlg(full) {
         <label class="sw"><input type="checkbox" data-f="captions" data-caption-toggle ${c.captions === false ? "" : "checked"}>Создать субтитры</label>
         <div class="two"><label class="f">Стиль субтитров<select data-f="style" data-caption-style ${c.captions === false ? "disabled" : ""}>${opts(S.status.styles, c.style)}</select></label>
           <label class="f">Компоновка<select data-f="layout">${opts(S.status.layouts, c.layout)}</select></label></div>
+        <label class="f">Угол веб-камеры<select data-f="facecam_corner">${opts(FACECAM_CORNERS,c.facecam_corner || (j.options && j.options.facecam_corner) || "auto")}</select></label>
         <div class="two"><label class="f">Начало (сек.)<input data-f="start" type="number" step="0.5" value="${c.start}"></label>
           <label class="f">Конец (сек.)<input data-f="end" type="number" step="0.5" value="${c.end}"></label></div>
         <div class="row" style="justify-content:space-between;align-items:center"><h3>Текст публикации</h3>
@@ -4027,7 +4031,7 @@ document.addEventListener("click", async (e) => {
       b.textContent = "Проверяем эфир…";
       try {
         const cid = targetCreator();
-        await send("/api/live/start", {url, creator:cid, layout:$("#o_layout").value, no_ai:$("#o_no_ai").checked, autopost:$("#o_autopost").checked && !$("#o_no_ai").checked});
+        await send("/api/live/start", {url, creator:cid, layout:$("#o_layout").value, facecam_corner:$("#o_facecam_corner").value, no_ai:$("#o_no_ai").checked, autopost:$("#o_autopost").checked});
         await tick();
         go(cid ? "c:" + cid : "library", "clips");
         toast("Запись эфира началась. Кнопки последних 30 и 60 секунд станут доступны по мере заполнения буфера.", "ok");

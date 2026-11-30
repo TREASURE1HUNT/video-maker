@@ -1,5 +1,6 @@
 """Match a video to the signed-in user's existing account topics."""
 import json
+import re
 
 from . import accounts, ai, usage
 
@@ -30,3 +31,10 @@ def detect(title, transcript=""):
         return ""
     idx = answer.get("index")
     return allowed[idx] if type(idx) is int and 0 <= idx < len(allowed) else ""
+
+def detect_local(title):
+    """Use only a unique, literal mention of a configured topic in the video title."""
+    text = " ".join(str(title or "").casefold().split())
+    topics = {t for a in accounts.list_accounts() for t in a.get("topics", []) if t}
+    matches = [t for t in topics if re.search(r"(?<!\w)" + re.escape(t) + r"(?!\w)", text)]
+    return matches[0] if len(matches) == 1 else ""

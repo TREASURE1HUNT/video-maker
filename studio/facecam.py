@@ -367,4 +367,20 @@ def detect(path: str | Path, ask=None, start=0.0, end=None) -> dict | None:
             return dict(seen, conf="high")
     if not found:
         return None
-    return _finish(path, found[0], w, h, still, at=at)
+    for candidate in found[:4]:
+        measured = _finish(path, candidate, w, h, still, at=at)
+        if measured and measured["conf"] == "high":
+            return measured
+    return None
+
+
+CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
+
+
+def corner_box(width, height, corner):
+    """Approximate a hand-picked webcam corner if the automatic detector cannot isolate it."""
+    if corner not in CORNERS or min(width, height) < 48:
+        return None
+    w, h = max(16, int(width * .26) // 2 * 2), max(16, int(height * .29) // 2 * 2)
+    return [width-w if corner.endswith("right") else 0,
+            height-h if corner.startswith("bottom") else 0, w, h]

@@ -130,6 +130,11 @@ def clean_options(options) -> dict:
         if k == "topic":
             out[k] = accounts.topic_name(v)
             continue
+        if k == "facecam_corner":
+            if v not in ("auto", *facecam.CORNERS):
+                raise ValueError("Укажите угол веб-камеры.")
+            out[k] = v
+            continue
         if k in ("topic_auto", "topic_autopost", "autopost_disabled", "no_ai"):
             if type(v) is not bool:
                 raise ValueError("Неверная настройка публикации по теме.")
@@ -456,6 +461,8 @@ def request_render(jid, cid, changes: dict):
     for k in ("hook", "title", "description", "style", "layout"):
         if k in changes:
             new[k] = str(changes[k])[:{"hook": 60, "title": 100, "description": 2000}.get(k, 20)]
+    if "facecam_corner" in changes:
+        new.update(clean_options({"facecam_corner":changes["facecam_corner"]}))
     if "hashtags" in changes:
         new["hashtags"] = clean_hashtags(changes["hashtags"])
     if new.get("style") not in render.STYLES:
@@ -481,6 +488,8 @@ def save_post_text(job, clip, changes: dict):
     """Change a clip's title, description and hashtags without making the clip again. Posting reads them
     from the clip when it uploads, so the next post (or one still waiting in the queue) uses the new text."""
     text = {k: str(changes[k] or "")[:{"title": 100, "description": 2000}[k]] for k in ("title", "description") if k in changes}
+    if "facecam_corner" in changes:
+        new.update(clean_options({"facecam_corner":changes["facecam_corner"]}))
     if "hashtags" in changes:
         text["hashtags"] = clean_hashtags(changes["hashtags"])
     if clip.get("hashtags_in_description") and not clip.get("fixed_description") and text:
@@ -534,15 +543,20 @@ def render_one(job, clip, words):
             # Long videos may only have a downloaded fragment. Inspect the actual source used by this render.
             local.pop("facecam", None)
             clip.pop("facecam", None)
-            try:
-                start = max(0.0, local["start"])
-                end = min(local["end"], start + 24)
-                box = facecam.detect(src, ask=None if job["options"].get("no_ai") else lambda jpeg: brain.look_for_facecam(jpeg, timeout=12),
-                                     start=start, end=end) if end > start else None
-                if box and box.get("conf") == "high":
-                    local["facecam"] = clip["facecam"] = [box[k] for k in ("x", "y", "w", "h")]
-            except Exception:
-                pass
+            choice = clip.get("facecam_corner") or job["options"].get("facecam_corner")
+            manual_box = facecam.corner_box(job["width"], job["height"], choice)
+            if manual_box:
+                clip["facecam"] = local["facecam"] = manual_box
+            else:
+                try:
+                    start = max(0.0, local["start"])
+                    end = min(local["end"], start + 24)
+                    box = facecam.detect(src, ask=None if job["options"].get("no_ai") else lambda jpeg: brain.look_for_facecam(jpeg, timeout=12),
+                                         start=start, end=end) if end > start else None
+                    if box and box.get("conf") == "high":
+                        local["facecam"] = clip["facecam"] = [box[k] for k in ("x", "y", "w", "h")]
+                except Exception:
+                    pass
         opts = job.get("options", {})
         ad_id = opts.get("ad_id", "")
         if re.fullmatch(r"[0-9a-f]{32}", ad_id):
@@ -1014,7 +1028,7 @@ def _run_job(job):
                 notes.append("ИИ не выбрал моменты в этом отрезке: созданы черновые клипы для проверки.")
         if not ai.get("model"):
             for c in found:
-                c.update(score=0, review_required=True)
+                c.update(score=0, review_required=True, local_selection=no_ai)
         if not no_ai and any(not c.get("review_required") for c in found) and o.get("topic_auto") and not o.get("topic") and "topic_detected" not in job:
             sample = " ".join(str(w.get("w") or "") for w in bw[:450])
             detected = topic_route.detect(job["title"], sample)

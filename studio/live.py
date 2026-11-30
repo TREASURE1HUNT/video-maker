@@ -528,7 +528,7 @@ class Session:
         clips = brain.review_clips(self.db[int(ws):int(now)+1], words, 1, st["min_len"], st["max_len"], now-ws)
         if clips:
             clip = clips[0]
-            clip.update(start=clip["start"]+ws, end=clip["end"]+ws, title=self.job["title"])
+            clip.update(start=clip["start"]+ws, end=clip["end"]+ws, title=self.job["title"], local_selection=True)
             self._add_clip(clip)
             self._verdict({"t":round(now)}, "Черновой клип без облачного ИИ")
             return True
