@@ -945,7 +945,7 @@ def _run_job(job):
         (d / "words.json").write_text(json.dumps(words), encoding="utf-8")
         _set(job, stage="Finding the best moments" + where, word_count=len(words))
         left = int(o["max_clips"]) - sum(c.get("status") != "error" for c in job["clips"])
-        if left <= 0 or len(bw) < 8:
+        if left <= 0:
             job["done_blocks"] = bi + 1
             save(job)
             continue
@@ -979,7 +979,15 @@ def _run_job(job):
                 else:
                     keep.append(c)
             found = keep
-        if found and o.get("topic_auto") and not o.get("topic") and "topic_detected" not in job:
+        if not found:
+            found = brain.review_clips(db[s0:s0 + int((b-a)/16000) + 1], bw, quota,
+                                       int(o["min_len"]), int(o["max_len"]), (b-a)/16000)
+            if found:
+                notes.append("ИИ не выбрал моменты в этом отрезке: созданы черновые клипы для проверки.")
+        if not ai.get("model"):
+            for c in found:
+                c.update(score=0, review_required=True)
+        if any(not c.get("review_required") for c in found) and o.get("topic_auto") and not o.get("topic") and "topic_detected" not in job:
             sample = " ".join(str(w.get("w") or "") for w in bw[:450])
             detected = topic_route.detect(job["title"], sample)
             _set(job, topic_detected=detected)
@@ -1014,7 +1022,9 @@ def _run_job(job):
                  "note": "The AI was unavailable, so clips were picked by loudness only." if clips and not model else ""}
     if (video is None or video.done()) and all(f.done() for f, _ in futures):
         _clean_downloaded_sources(job)
-    stage = "Done" if clips else "Done, but nothing clip-worthy was found"
+    if any(c.get("review_required") for c in clips):
+        job["ai"]["note"] = "Черновые клипы созданы там, где ИИ не выбрал отрывки. Они не публикуются автоматически."
+    stage = "Готово" if clips else "Не удалось подобрать отрывки"
     _set(job, status="done", stage=stage, progress=1.0, took=round(time.time() - t0))
     try:
         from . import notices

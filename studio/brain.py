@@ -346,6 +346,29 @@ def fallback_by_loudness(db, words, n, max_len, duration):
     return picks
 
 
+def review_clips(db, words, count, min_len, max_len, duration):
+    """Return clearly marked draft clips when an otherwise usable video has no AI picks."""
+    if count < 1 or duration <= 0:
+        return []
+    length = min(duration, max_len, max(min_len, 22))
+    picks = fallback_by_loudness(db, words, count, length, duration) if words else []
+    if not picks:
+        available = min(count, max(1, int(duration // length)))
+        for i in range(available):
+            start = 0.0 if available == 1 else (duration - length) * i / (available - 1)
+            picks.append({"start": start, "end": start + length})
+    result = []
+    for pick in picks:
+        start = min(max(0.0, pick["start"]), max(0.0, duration - length))
+        end = min(duration, start + length)
+        if _overlaps(start, end, result):
+            continue
+        clip = _tidy({"score": 0, "category": "other", "reason": "Черновой отрывок: проверьте перед публикацией."}, start, end)
+        clip.update(score=0, review_required=True)
+        result.append(clip)
+    return sorted(result, key=lambda clip: clip["start"])
+
+
 def _game_rules(game):
     """The extra rules for a known game, or nothing."""
     if not game:
