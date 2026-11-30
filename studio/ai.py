@@ -25,6 +25,7 @@ from . import config
 
 # name -> (label shown on the pages, address, how it is spoken to, where to get a key, an example model id)
 DAHL_BASE = "https://inference.dahl.global/v1"
+OLLAMA_BASE = "http://127.0.0.1:11434"
 PROVIDERS = {
     "cloudflare": ("Cloudflare Workers AI", "", "openai", "https://dash.cloudflare.com/", "@cf/openai/gpt-oss-20b"),
     "dahl": ("Dahl", DAHL_BASE, "openai", "https://inference.dahl.global/", ""),
@@ -34,7 +35,7 @@ PROVIDERS = {
     "groq": ("Groq", "https://api.groq.com/openai/v1", "openai", "https://console.groq.com/keys", "llama-3.3-70b-versatile"),
     "openrouter": ("OpenRouter", "https://openrouter.ai/api/v1", "openai", "https://openrouter.ai/keys", "google/gemini-2.5-flash"),
     "anthropic": ("Claude", "https://api.anthropic.com/v1", "anthropic", "https://console.anthropic.com", ""),
-    "ollama": ("Ollama (on this machine)", "http://127.0.0.1:11434/v1", "openai", "https://ollama.com", "llama3.1"),
+    "ollama": ("Ollama (локально)", OLLAMA_BASE, "ollama", "https://ollama.com", ""),
     "custom": ("Custom (OpenAI-compatible)", "", "openai", "", ""),
 }
 ALIASES = {"google": "gemini", "grok": "xai", "claude": "anthropic", "local": "ollama"}
@@ -142,6 +143,8 @@ def key_balance() -> dict:
     c = current()
     if c["provider"] == "cloudflare":
         return _cloudflare_balance(c)
+    if c["provider"] == "ollama":
+        return {"state": "unsupported", "provider": "ollama"}
     address = (c["base_url"] or PROVIDERS.get(c["provider"], ("", ""))[1]).rstrip("/")
     if address != DAHL_BASE:
         return {"state": "unsupported"}
@@ -189,6 +192,16 @@ def _cloudflare_base(value):
     return f"https://api.cloudflare.com/client/v4/accounts/{m.group(1).lower()}/ai/v1"
 
 
+def _ollama_base(value):
+    """Allow loopback only, including legacy Ollama URLs ending in /v1."""
+    m = re.fullmatch(r"http://(127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?(?:/v1)?",
+                     str(value or OLLAMA_BASE).strip().rstrip("/"), re.I)
+    if not m or not 1 <= int(m[2] or 11434) <= 65535:
+        raise ValueError("Укажите локальный адрес Ollama, например http://127.0.0.1:11434.")
+    host = "127.0.0.1" if m[1].lower() == "localhost" else m[1]
+    return f"http://{host}:{int(m[2] or 11434)}"
+
+
 def save(provider_id: str, model_ids, address: str = "", new_key=None) -> dict:
     """Save the choice made in the dashboard. `new_key` None keeps the key that is already there (the page never
     has it to send back); an empty string removes it."""
@@ -207,12 +220,16 @@ def save(provider_id: str, model_ids, address: str = "", new_key=None) -> dict:
         address = _cloudflare_base(address)
     if p == "dahl":
         address = DAHL_BASE
+    if p == "ollama":
+        address = _ollama_base(address)
     if address and not re.fullmatch(r"https?://[^\s]+", address):
         raise ValueError("The address has to start with http:// or https://")
     if p == "custom" and not address:
         raise ValueError("A custom service needs its address, for example http://127.0.0.1:1234/v1")
     old = current()
     k = old["key"] if new_key is None and old["provider"] == p else str(new_key or "").strip()[:400]
+    if p == "ollama":
+        k = ""
     if not k and p not in NO_KEY:
         raise ValueError("Paste the key for this service.")
     with _lock:
@@ -236,6 +253,15 @@ def list_models(provider_id=None, address=None, with_key=None) -> list:
         raise ValueError("Choose one of the AI services in the list.")
     k = str(with_key or "").strip() or (c["key"] if c["provider"] == p else "")
     base = str(address or "").strip().rstrip("/") or (c["base_url"] if c["provider"] == p else "") or PROVIDERS[p][1]
+    if p == "ollama":
+        try:
+            r = httpx.get(_ollama_base(base) + "/api/tags", timeout=10, trust_env=False)
+        except httpx.TransportError as e:
+            raise ValueError("Ollama не отвечает. Запустите её и проверьте локальный адрес.") from e
+        if r.status_code != 200:
+            raise ValueError(f"Ollama не вернула список моделей (HTTP {r.status_code}).")
+        return sorted({name for m in r.json().get("models", []) if isinstance(m, dict)
+                       if isinstance(name := m.get("name") or m.get("model"), str) and name})[:400]
     if p == "cloudflare":
         base = _cloudflare_base(base)
         response = httpx.get(base.removesuffix("/v1") + "/models/search",
@@ -281,7 +307,7 @@ def test() -> dict:
     ms = models()
     if not ready():
         raise ValueError("Сначала настройте провайдера и модель в разделе «Настройки → ИИ».")
-    out, sent, wrote = call(ms[0], 'Answer with a JSON array that holds the single string "ok".', {"type": "ARRAY", "items": {"type": "STRING"}}, timeout=25)
+    out, sent, wrote = call(ms[0], 'Answer with a JSON array that holds the single string "ok".', {"type": "ARRAY", "items": {"type": "STRING"}}, timeout=120 if provider() == "ollama" else 25)
     return {"ok": True, "model": ms[0], "tokens": sent + wrote, "answer": str(out)[:80]}
 
 
@@ -311,6 +337,13 @@ def explain(e) -> str:
         return "На ключе ИИ не хватает токенов для запроса."
     if provider() == "cloudflare" and status == "403" and ("workers free plan" in low or re.search(r'"code"\s*:\s*5035\b', low)):
         return f"Модель {name} недоступна на тарифе Workers Free. Выберите другую модель Cloudflare."
+    if provider() == "ollama":
+        if isinstance(e, httpx.TimeoutException):
+            return "Ollama не успела ответить. Дождитесь загрузки модели и повторите проверку."
+        if isinstance(e, httpx.TransportError):
+            return "Нет связи с Ollama. Запустите её и проверьте локальный адрес."
+        if status == "404" and "model" in low:
+            return f"Модель «{name}» не найдена в Ollama. Скачайте её или нажмите «Найти модели»."
     if status in ("401", "403") or "api key" in low or "api_key" in low or "unauthorized" in low or "permission" in low:
         return f"{label()} refused the key. Paste a working key under Settings, AI."
     if "no longer available" in low or "deprecated" in low or "retired" in low or "discontinued" in low:
@@ -438,7 +471,7 @@ def call(model: str, prompt: str, schema: dict, timeout: float | None = None):
     `timeout` is how long one answer may take. A live stream passes a short one, because a slow
     answer must not stop the recording."""
     how = PROVIDERS[provider()][2]
-    return {"gemini": _gemini, "openai": _openai, "anthropic": _anthropic}[how](model, prompt, schema, timeout)
+    return {"gemini": _gemini, "openai": _openai, "anthropic": _anthropic, "ollama": _ollama}[how](model, prompt, schema, timeout)
 
 
 def see(prompt: str, image: bytes, timeout: float | None = None) -> tuple[str, int, int]:
@@ -452,6 +485,8 @@ def see(prompt: str, image: bytes, timeout: float | None = None) -> tuple[str, i
     model = models()[0]
     b64 = base64.b64encode(image).decode()
     how = PROVIDERS[provider()][2]
+    if how == "ollama":
+        return _ollama_chat(model, prompt, timeout, image=b64)
     if how == "gemini":
         body = {"contents": [{"role": "user", "parts": [
             {"text": prompt},
@@ -566,6 +601,28 @@ def _from_events(text: str) -> dict:
     if not message["content"] and calls:
         message["content"] = "".join(calls.values())
     return {"choices": [{"message": message}], "usage": usage}
+
+
+def _ollama_chat(model, prompt, timeout, *, schema=None, image=None):
+    message = {"role": "user", "content": prompt}
+    if image:
+        message["images"] = [image]
+    body = {"model": model, "messages": [message], "stream": False}
+    if schema is not None:
+        body.update(format={"type": "object", "properties": {"items": _json_schema(schema)},
+                            "required": ["items"], "additionalProperties": False},
+                    options={"temperature": 0.2})
+    r = httpx.post(_ollama_base(base_url()) + "/api/chat", json=body,
+                   timeout=timeout or 180, trust_env=False)
+    if r.status_code != 200:
+        _fail(r, model)
+    data = r.json()
+    return data["message"]["content"], int(data.get("prompt_eval_count") or 0), int(data.get("eval_count") or 0)
+
+
+def _ollama(model, prompt, schema, timeout=None):
+    content, sent, received = _ollama_chat(model, _wrapped(prompt, schema), timeout, schema=schema)
+    return _parse(content), sent, received
 
 
 def _openai(model, prompt, schema, timeout=None):

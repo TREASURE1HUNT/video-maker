@@ -3322,6 +3322,7 @@ async function loadKeyBalance() {
     slot.textContent = balance.state === "ok" ? balance.unit === "neurons"
       ? `Осталось около ${fmtNum.format(balance.remaining)} из ${fmtNum.format(balance.limit)} бесплатных нейронов за сутки (UTC). Израсходовано: ${fmtNum.format(balance.used)}.`
       : fmtNum.format(balance.remaining) + " токенов" : messages[balance.state] || messages.unavailable;
+    if (balance.provider === "ollama") slot.textContent = "Локальная модель работает без API-ключа. Ниже показан расход токенов в приложении.";
     if (balance.provider === "cloudflare") {
       const link = document.createElement("a");
       link.href = "https://dash.cloudflare.com/"; link.target = "_blank"; link.rel = "noopener"; link.className = "lnk";
@@ -3428,11 +3429,15 @@ function aiHints() {
   $("#ai_key").placeholder = same && k.has_key ? `Saved${k.key_hint ? ", ends in " + k.key_hint : ""}. Paste a new key to replace it` : pv.needs_key ? "Вставьте ключ" : "Не требуется";
   $("#ai_keyhint").innerHTML = pv.key_url ? `${pv.needs_key ? "Get a key at" : "Set it up at"} <a href="${esc(pv.key_url)}" target="_blank" rel="noopener">${esc(pv.key_url.replace("https://", ""))}</a>. The key stays on this server and is never shown again.` : "Ключ хранится на этом сервере и после сохранения скрывается.";
   $("#ai_model").placeholder = pv.example ? "For example " + pv.example : "Точный идентификатор модели в сервисе";
-  const cf = pv.id === "cloudflare";
+  const cf = pv.id === "cloudflare", local = pv.id === "ollama";
+  $("#ai_key").closest("label").hidden = local;
+  $("#ai_modelhint").textContent = local
+    ? "Запустите Ollama, нажмите «Найти модели» и выберите скачанную модель. API-ключ не нужен."
+    : "Нажмите «Найти модели» или введите точное название. Через запятую можно указать запасную модель.";
   $("#ai_base").placeholder = cf ? "Account ID или ссылка из панели Cloudflare" : pv.address || "http://127.0.0.1:1234/v1";
-  $("#ai_base_label").textContent = cf ? "Cloudflare Account ID" : "Адрес";
-  $("#ai_base_hint").textContent = cf ? "Вставьте Account ID или ссылку из dash.cloudflare.com — адрес API подставится сам." : "Базовый URL API поставщика, обычно оканчивается на /v1.";
-  $("#ai_basewrap").hidden = pv.id === "dahl" || (pv.id !== "custom" && pv.id !== "cloudflare" && !(same && k.base_url));
+  $("#ai_base_label").textContent = cf ? "Cloudflare Account ID" : local ? "Адрес Ollama" : "Адрес";
+  $("#ai_base_hint").textContent = cf ? "Вставьте Account ID или ссылку из dash.cloudflare.com — адрес API подставится сам." : local ? "По умолчанию: http://127.0.0.1:11434. Ollama должна быть запущена на компьютере с clip maker." : "Базовый URL API поставщика, обычно оканчивается на /v1.";
+  $("#ai_basewrap").hidden = pv.id === "dahl" || (!local && pv.id !== "custom" && !cf && !(same && k.base_url));
 }
 async function drawSettings() {
   const box = $("#sform");
@@ -3444,14 +3449,14 @@ async function drawSettings() {
   try {
     if (tab === "ai") {
       const k = S.ai = await api("/api/ai");
-      body.innerHTML = `<section class="set-sec"><h2>ИИ</h2><p class="help">ИИ помогает clip maker выбирать моменты для клипов и писать вступительные фразы, заголовки и субтитры. Используйте свой ключ от одного из этих сервисов. Оплата идёт напрямую сервису. Без ключа клипы выбираются по громкости.</p>
-          <div class="ai-state">${k.ready ? `<span class="pill ok">${ic("check")}Готово</span><span class="sub">${esc(k.label)} · ${esc(k.models[0] || "")}</span>` : `<span class="pill warn">Не настроено</span><span class="sub">Выберите сервис, вставьте ключ и укажите модель.</span>`}</div>
+      body.innerHTML = `<section class="set-sec"><h2>ИИ</h2><p class="help">ИИ помогает clip maker выбирать моменты для клипов и писать вступительные фразы, заголовки и субтитры. Подключите облачный сервис с API-ключом или локальную модель через Ollama без ключа.</p>
+          <div class="ai-state">${k.ready ? `<span class="pill ok">${ic("check")}Готово</span><span class="sub">${esc(k.label)} · ${esc(k.models[0] || "")}</span>` : `<span class="pill warn">Не настроено</span><span class="sub">Выберите сервис и укажите модель.</span>`}</div>
           <div class="ai-form">
             <label class="f">Сервис ИИ<select id="ai_provider">${k.providers.map((x) => `<option value="${esc(x.id)}" ${x.id === k.provider ? "selected" : ""}>${esc(x.id === "custom" ? "Другой сервис (совместимый с OpenAI)" : x.label)}</option>`).join("")}</select></label>
             <label class="f">Ключ<input id="ai_key" type="password" autocomplete="off" spellcheck="false"><span class="hint" id="ai_keyhint"></span></label>
             <label class="f" id="ai_basewrap"><span id="ai_base_label">Адрес</span><input id="ai_base" value="${esc(k.base_url || "")}" spellcheck="false"><span class="hint" id="ai_base_hint">Укажите базовый URL API поставщика, обычно оканчивается на /v1.</span></label>
             <label class="f">Модель<span class="with"><input id="ai_model" list="ai_models" value="${esc(k.models.join(", "))}" spellcheck="false"><button class="btn" type="button" data-act="aimodels">Найти модели</button></span>
-              <datalist id="ai_models"></datalist><span class="hint">Для Dahl: вставьте API-ключ, нажмите «Найти модели» и выберите модель. Через запятую можно указать запасную.</span></label>
+              <datalist id="ai_models"></datalist><span class="hint" id="ai_modelhint"></span></label>
           </div>
           <div class="row" style="margin-top:20px"><button class="btn primary" data-act="aisave">Сохранить и проверить</button>${k.ready ? `<button class="btn" data-act="aitest">Проверить снова</button>` : ""}</div></section>`;
       aiHints();
@@ -4047,9 +4052,13 @@ document.addEventListener("change", async (e) => {
   }
   if (t.id === "ai_provider") {
     $("#ai_models").innerHTML = "";
+    $("#ai_key").value = "";
     if (S.ai && t.value !== S.ai.provider) {
       $("#ai_model").value = "";
       $("#ai_base").value = "";
+    } else if (S.ai) {
+      $("#ai_base").value = S.ai.base_url || "";
+      $("#ai_model").value = S.ai.models.join(", ");
     }
     return aiHints();
   }
@@ -4101,7 +4110,11 @@ document.addEventListener("click", async (e) => {
       try {
         const r = await send("/api/ai/models", { provider: $("#ai_provider").value, base_url: $("#ai_base").value, key: $("#ai_key").value });
         $("#ai_models").innerHTML = r.models.map((m) => `<option value="${esc(m)}">`).join("");
-        toast(r.models.length ? `${r.models.length} models found. Click the model box to pick one.` : "Сервис не вернул список моделей. Введите название модели вручную.", r.models.length ? "ok" : "");
+        const local = $("#ai_provider").value === "ollama";
+        if (local && r.models.length === 1 && !$("#ai_model").value) $("#ai_model").value = r.models[0];
+        toast(r.models.length ? "Найдено моделей: " + r.models.length + ". Выберите модель в поле выше." : local
+          ? "В Ollama нет моделей. Скачайте модель командой ollama pull <имя> и повторите поиск."
+          : "Сервис не вернул список моделей. Введите название модели вручную.", r.models.length ? "ok" : "");
         if (r.models.length) $("#ai_model").focus();
       } finally {
         b.disabled = false;
