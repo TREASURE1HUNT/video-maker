@@ -1066,6 +1066,7 @@ async function api(path, opt) {
 const send = (path, body, method = "POST") => api(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body != null ? body : {}) });
 function ruNotice(message) {
   const msg = String(message ?? "");
+  if (/^Recording paused by a server update$/i.test(msg)) return "Запись прервана обновлением";
   if (/HTTP Error 503|Service Unavailable/i.test(msg) && /download|загруз/i.test(msg))
     return "Источник видео временно недоступен (HTTP 503). Повторите нарезку позже.";
   if (/Нарезка по громкости не запускалась/.test(msg))
@@ -2785,7 +2786,7 @@ function jobHtml(j, hideReady = false) {
         <button class="btn sm icon ghost" data-act="deljob" data-j="${j.id}" title="Удалить" aria-label="Delete this video and its clips">${ic("trash")}</button>
         <label class="selck" title="Select this video and its clips"><input type="checkbox" data-sel="j:${j.id}" ${sel().has("j:" + j.id) ? "checked" : ""} aria-label="Select this video"></label>`}</div></div>
     ${busy ? `<div class="bar"><i style="width:${Math.round(j.progress * 100)}%"></i></div><p class="sub">${esc(j.stage)} · ${Math.round(j.progress * 100)}%</p>` : ""}
-    ${j.status === "done" && !j.clips.length ? `<p class="sub">${esc(j.stage)}</p>` : ""}
+    ${j.status === "done" && (j.was_live || j.resumed_job || !j.clips.length) ? `<p class="sub">${esc(ruNotice(j.stage))}</p>` : ""}
     ${j.status === "error" && j.auto_resume_at ? `<p class="sub">${esc(j.stage)} Готовые клипы останутся на месте.</p>` : ""}
     ${(retryRecording || j.kind === "video" && j.status === "error" && (!j.clips.some(c => c.status === "done") || j.done_blocks > 0)) ? `<div class="row"><button class="btn sm" type="button" data-act="${retryRecording || liveRequired ? "retrylive" : "retryjob"}" data-j="${esc(j.id)}">${retryRecording ? "Повторить запись" : liveRequired ? "Нарезать эфир" : j.clips.some(c => c.status === "done") ? "Продолжить нарезку" : "Повторить нарезку"}</button></div>` : ""}
     ${j.error ? `<div class="err">${esc(liveRequired ? "Это прямой эфир. Начните запись, чтобы нарезать клипы во время трансляции." : ruNotice(j.error))}${/Нет связи с сервисом ИИ/i.test(j.error) ? ` <a class="lnk" href="/app/settings/ai">Настройки ИИ</a>` : ""}<button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source.name || "") + " | " + j.error)}">Пожаловаться</button></div>` : ""}${((_c = j.ai) == null ? void 0 : _c.note) ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}

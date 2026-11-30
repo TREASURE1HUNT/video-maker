@@ -308,16 +308,16 @@ def _load_file(f: Path, uid: str):
         # Picked up again as soon as the server is back (jobs.start), from the last finished part of the transcript.
         job.update(status="queued", stage="Picking up where it stopped", error=None, resume=True)
     if job.get("status") == "live":
-        job.update(status="done", stage="Recording paused by a server update", was_live=True)
+        job.update(status="done", stage="Продолжим запись после обновления", was_live=True)
     buffered = job.get("kind") == "live" and any((f.parent / "buffer").glob("*.ts"))
     for c in job.get("clips", []):
         c.setdefault("captions", job["options"]["captions"])
         if c.get("src"):
             c["src"] = _remap(c["src"], f.parent / "clips")
         if c.get("status") in ("rendering", "queued"):
-            if buffered and not c.get("src"):
-                c["status"] = "queued"  # the stream is still on disk: live.recover() finishes these
-                job["recover"] = True
+            if job["kind"] == "live" and (buffered or c.get("src") and Path(c["src"]).is_file()):
+                c["status"] = "queued"
+                job.update(recover=True, retry_without_posting=True)
             elif job.get("resume"):
                 c["status"] = "queued"  # the video is being picked up again: this clip is made then
             elif job.get("kind") != "live" and (f.parent / "words.json").is_file():

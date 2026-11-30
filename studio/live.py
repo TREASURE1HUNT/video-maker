@@ -17,6 +17,8 @@ from . import alerts, auth, brain, config, creators, ctx, games, hashtags, jobs,
 _NICK = re.compile(r"(?m)^:([A-Za-z0-9_]{2,25})!")
 
 SESSIONS: dict = {}
+_start_lock = threading.Lock()
+RESUME_TRIES, RESUME_WAIT = 6, 20
 SEG_SEC = 6           # length of each buffer piece
 READ_STALL_SEC = 28  # no audio bytes at all, including while opening the input
 STALL_SEC = 90        # sound arriving but no picture for this long: start the recorder again
@@ -70,6 +72,11 @@ def transient_connection(error):
 
 CONNECTION_ERROR = ("Сервис трансляций разорвал соединение или не ответил. "
                     "Если эфир ещё идёт, повторите запись.")
+
+
+def _definitely_offline(error):
+    return bool(re.search(r"not currently live|not live right now|is offline|live stream has ended",
+                          str(error), re.I))
 
 
 def resolve(url: str) -> dict:
@@ -166,6 +173,7 @@ class Session:
         self.end_note = "Stream ended"
         self.user_stopped = False     # Stop pressed: wrap up at once, no last AI check
         self.proc = None
+        self.first_stream_info = None
         self.pending = bytearray()    # audio received but not yet transcribed
         self.clock_fix = 0.0          # how far the video-piece clock is behind the audio clock, last measured
         self.pending_base = 0         # sample index where `pending` starts
@@ -285,7 +293,8 @@ class Session:
         url = self.job["source"]["url"]
         while not self.stop_flag.is_set():
             try:
-                info = resolve(url)
+                info = self.first_stream_info or resolve(url)
+                self.first_stream_info = None
             except NotLive as e:
                 fails += 1
                 transient = transient_connection(e)
@@ -1020,11 +1029,12 @@ def _clip_span(clip, src_offset, src_end):
 def _pieces_on_disk(s):
     """Every piece still on disk, put back at its real time in the stream. Used after a restart, when the
     running clock is gone and only ffmpeg's own lists are left to go by."""
-    s.part = len(list(s.buf.glob("p*.csv")))
+    parts = sorted(int(f.stem[1:]) for f in s.buf.glob("p*.csv") if f.stem[1:].isdigit())
+    s.part = max(parts, default=0)
     s.seg_clock = 0.0
     s.csv_seen = {}
     with s.lock:
-        for i in range(1, s.part + 1):
+        for i in parts:
             f = s.buf / f"p{i:02d}.csv"
             if not f.exists():
                 continue
@@ -1050,41 +1060,67 @@ def _pieces_on_disk(s):
 
 
 def recover(job):
-    """After a restart: finish the clips of an interrupted recording from the stream pieces still on disk."""
+    """Finish interrupted clips from the disk buffer or an already assembled source."""
     c = creators.get(job["creator"]) or dict(creators.DEFAULTS)
     s = Session(job, c)
-    s.ended, s.end_note = True, "Recording stopped when the studio closed"
+    s.ended, s.end_note = True, "Запись прервана обновлением"
     _pieces_on_disk(s)
     try:
-        s.words = json.loads((s.dir / "words.json").read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
+        words = json.loads((s.dir / "words.json").read_text(encoding="utf-8"))
+        s.words = words if isinstance(words, list) else []
+    except (OSError, ValueError):
         s.words = []
-    s.n = len(job["clips"])
     todo = [k for k in job["clips"] if k.get("status") == "queued"]
+    job["retry_without_posting"] = True
+
+    def render_pending(clip):
+        path = Path(clip["src"]) if clip.get("src") else None
+        if not path or not path.is_file():
+            return s._render(clip)
+        if not job.get("width"):
+            meta = media.probe(path)
+            job.update(width=meta["width"], height=meta["height"])
+        if creators.platform_key(job["source"]["url"]) == "twitch":
+            start = max(0.0, clip["start"] - clip.get("src_offset", 0.0))
+            if quality.twitch_break_ranges(path, start, clip["end"] - clip["start"]):
+                clip.update(status="skipped", reason="Рекламная заставка Twitch")
+                return jobs.save(job)
+        jobs.render_one(job, clip, s.words)
+
     for k in todo:
-        jobs.submit_live(lambda k=k: s._render(k))
+        jobs.submit_live(lambda k=k: render_pending(k))
 
     def cleanup():
         for f in s.buf.glob("*"):
             f.unlink(missing_ok=True)
         job.pop("recover", None)
         jobs.save(job)
-        creators.log(job["creator"], f"Finished {len(todo)} clip(s) from a recording interrupted by a restart")
+        creators.log(job["creator"], f"После обновления обработано отложенных клипов: {len(todo)}")
 
     jobs.submit_live(cleanup)
-
 
 def _plain(word: str) -> str:
     """A word reduced to its letters and digits, in any alphabet (no Arabic vowel marks), for matching words up."""
     return re.sub(r"[^\w']|_", "", transcribe.ARABIC_MARKS.sub("", word.lower()))
 
 
-def start_session(creator: dict, url=None, options=None) -> dict:
+def _active_recording(creator_id, url):
+    return next((s for s in active_mine()
+                 if (creator_id and s.job.get("creator") == creator_id)
+                 or (not creator_id and normalize(s.job["source"]["url"]) == url)), None)
+
+
+def start_session(creator: dict, url=None, options=None, *, resolved=None, resumed_from=None) -> dict:
     url = normalize(url or creator.get("channel") or "")
+    with _start_lock:
+        return _start_session(creator, url, options, resolved, resumed_from)
+
+
+def _start_session(creator, url, options, resolved, resumed_from):
     if not re.match(r"^https?://[^/]+\.[^/]+/", url + "/"):
         raise ValueError("Add this creator's channel link first.")
-    if active_for(creator["id"]):
-        raise ValueError("This creator is already being recorded.")
+    if _active_recording(creator["id"], url):
+        raise ValueError("Этот эфир уже записывается.")
     if not media.site_allowed(url):
         raise ValueError("Channel links must be from YouTube, Twitch or Kick.")
     if media.is_youtube(url) and media.youtube_paused():
@@ -1098,16 +1134,22 @@ def start_session(creator: dict, url=None, options=None) -> dict:
     from . import fetch_model, tools
     if tools.missing():
         raise ValueError(tools.HELP)
-    lang = creator.get("lang") if fetch_model.known(creator.get("lang")) else fetch_model.DEFAULT
+    selected_lang = (options or {}).get("lang") or creator.get("lang")
+    lang = selected_lang if fetch_model.known(selected_lang) else fetch_model.DEFAULT
     job = jobs.create({"type": "live", "url": url, "name": f"{creator['name']} live"}, options or {}, enqueue=False,
                       creator=creator["id"], kind="live")
     missing_speech = not transcribe.REMOTE and not fetch_model.ready(lang)
     job.update(status="live", stage="Подключаемся к эфиру", lang=lang)
+    if resumed_from:
+        job.update(resumed_from=resumed_from, stage="Возобновляем запись после обновления")
     if missing_speech and creator["id"]:
         creators.log(creator["id"], "Запись начата без распознавания речи. Для субтитров установите "
                      f"модель «{fetch_model.label(lang)}» в настройках.")
     jobs.save(job)
-    Session(job, {**creator, "layout": job["options"]["layout"]}).start()
+    session = Session(job, {**creator, **{k: job["options"][k] for k in ("layout", "style", "min_len", "max_len")
+                                         if k in job["options"]}})
+    session.first_stream_info = resolved
+    session.start()
     return job
 
 
@@ -1147,6 +1189,10 @@ def _watch_one(c):
     from . import profiles
     try:
         if active_for(c["id"]) or len(active_mine()) >= config.MAX_LIVE_PER_USER or len(active()) >= config.MAX_LIVE_TOTAL or (active() and load.busy()):
+            return
+        # Let a restart reconnect the exact interrupted channel with its saved options
+        # before ordinary auto-watch starts a different recording for this creator.
+        if any(j.get("creator") == c["id"] and j.get("was_live") for j in jobs.list_jobs()):
             return
         # the chosen channel first, then their other platforms
         urls = [c["channel"]] + [u for u in c.get("channels", {}).values() if u != c["channel"]]
@@ -1188,41 +1234,90 @@ def watch_loop():
         time.sleep(max(15, 120 - (time.time() - t0)))
 
 
+def _mark_resumed(previous, replacement=None, *, offline=False):
+    previous.pop("was_live", None)
+    if replacement:
+        previous.update(resumed_job=replacement["id"], stage="Запись продолжена после обновления")
+    elif offline:
+        previous["stage"] = "Эфир закончился, пока приложение обновлялось"
+    else:
+        previous["stage"] = "Не удалось продолжить запись автоматически"
+    jobs.save(previous)
+
+
+def _resume_one(previous):
+    """One attempt; false means temporary failure and keeps the durable marker."""
+    cid = previous.get("creator")
+    url = normalize(previous.get("source", {}).get("url") or "")
+    if not url or not media.site_allowed(url):
+        _mark_resumed(previous)
+        return True
+    with ctx.as_user(previous["user"]):
+        c = creators.get(cid) if cid else {
+            **creators.DEFAULTS, "id": None, "name": previous.get("uploader") or previous["source"].get("name") or "Эфир",
+            "lang": previous.get("lang") or previous["options"].get("lang") or "ru"}
+        if not c:
+            _mark_resumed(previous)
+            return True
+        existing = _active_recording(cid, url)
+        if existing:
+            if normalize(existing.job["source"]["url"]) != url:
+                return False
+            _mark_resumed(previous, existing.job)
+            return True
+        options = dict(previous.get("options") or {})
+        # Give the resumed job the original language, not newer creator defaults.
+        if previous.get("lang"):
+            options["lang"] = previous["lang"]
+        try:
+            info = resolve(url)
+            new = start_session(c, url, options, resolved=info, resumed_from=previous["id"])
+        except NotLive as e:
+            if _definitely_offline(e):
+                _mark_resumed(previous, offline=True)
+                return True
+            return False
+        except (OSError, RuntimeError, ValueError):
+            return False
+        _mark_resumed(previous, new)
+        creators.log(cid, "Запись продолжена после обновления")
+        return True
+
+
 def _resume_recordings(paused):
-    """Recordings that were running when the server stopped: start recording the same channel again, if the
-    stream is still on. Tried for a few minutes, since the server may come back a little before the network."""
-    time.sleep(10)
-    for _ in range(6):
-        left = []
-        for uid, cid, url in paused:
-            with ctx.as_user(uid):
-                try:
-                    c = creators.get(cid)
-                    if not c or active_for(cid):
-                        continue
-                    resolve(normalize(url))      # raises NotLive if the stream has ended: no empty recording is made
-                    start_session(c, url)
-                    creators.log(cid, "Recording picked up again after a server update")
-                except NotLive:
-                    continue                  # the stream ended while the server was away
-                except Exception:  # noqa: BLE001 - try again shortly
-                    left.append((uid, cid, url))
-        if not left:
+    time.sleep(5)
+    for attempt in range(RESUME_TRIES):
+        pending = []
+        for j in paused:
+            if not j.get("was_live"):
+                continue
+            if not _resume_one(j):
+                if attempt + 1 < RESUME_TRIES:
+                    j["stage"] = f"Ждём эфир для продолжения записи ({attempt + 1}/{RESUME_TRIES})"
+                    jobs.save(j)
+                    pending.append(j)
+                else:
+                    _mark_resumed(j)
+        if not pending:
             return
-        paused = left
-        time.sleep(30)
+        paused = pending
+        time.sleep(RESUME_WAIT)
 
 
 def start():
-    paused = []
-    for j in jobs.all_jobs():
+    paused = {}
+    for j in sorted(jobs.all_jobs(), key=lambda x: x.get("created", 0), reverse=True):
         if j.get("recover"):
             with ctx.as_user(j["user"]):
                 recover(j)
-        if j.get("was_live") and j.get("creator"):
-            paused.append((j["user"], j["creator"], j["source"]["url"]))
-            j.pop("was_live", None)
-            jobs.save(j)
+        if j.get("was_live"):
+            key = (j["user"], j.get("creator"), normalize(j.get("source", {}).get("url") or ""))
+            if key in paused:
+                j.pop("was_live", None)
+                j["stage"] = "Продолжим последнюю запись этого эфира"
+                jobs.save(j)
+            else:
+                paused[key] = j
     if paused:
-        threading.Thread(target=_resume_recordings, args=(paused,), daemon=True).start()
+        threading.Thread(target=_resume_recordings, args=(list(paused.values()),), daemon=True).start()
     threading.Thread(target=watch_loop, daemon=True).start()
