@@ -5,6 +5,7 @@ import re
 import socket
 import ssl
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -366,6 +367,10 @@ class Session:
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+            recovered = self._seal_unlisted_tail(p, got / (2 * SR))
+            if recovered:
+                self._scan_segments()
+                self._verdict({"t": round(self.seg_clock)}, f"Восстановлено видео после сбоя Twitch: {round(recovered)} сек.")
             if self.stop_flag.is_set():
                 break
             fails = 0 if got > SR * 2 * 20 else fails + 1
@@ -378,6 +383,57 @@ class Session:
             self.job["stage"] = f"Нет данных эфира. Переподключаемся ({max(1, fails)}/3)"
             jobs.save(self.job)
             self.stop_flag.wait(3)
+
+    def _seal_unlisted_tail(self, part, audio_seconds):
+        """FFmpeg may leave good video unlisted when a Twitch ad switches timestamps.
+        Re-split the closed file, skipping the bad initial timestamp before reading it.
+        """
+        if audio_seconds < 8:
+            return 0
+        listing = self.buf / f"{part}.csv"
+        try:
+            lines = listing.read_text(encoding="utf-8").splitlines() if listing.exists() else []
+            listed = {line.split(",", 1)[0] for line in lines}
+            end = max((float(line.split(",")[2]) for line in lines if line.count(",") >= 2), default=0.0)
+            candidates = [f for f in sorted(self.buf.glob(f"{part}_*.ts"))
+                          if re.fullmatch(rf"{part}_\d+\.ts", f.name) and f.name not in listed
+                          and f.stat().st_size >= 128 * 1024]
+            if len(candidates) != 1 or audio_seconds - end < 7:
+                return 0
+            tail = candidates[0]
+            seek = 3.0
+            with tempfile.TemporaryDirectory(prefix="live-tail-", dir=self.buf) as work:
+                root = Path(work)
+                media.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", str(seek), "-fflags", "+genpts+discardcorrupt",
+                           "-i", str(tail), "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
+                           "-f", "segment", "-segment_time", str(SEG_SEC), "-reset_timestamps", "1",
+                           "-segment_list", "repaired.csv", "s%03d.ts"], cwd=work, timeout=25)
+                rows = []
+                last = 0.0
+                for line in (root / "repaired.csv").read_text(encoding="utf-8").splitlines():
+                    name, a, b = line.split(",")
+                    start, stop = float(a), float(b)
+                    if not re.fullmatch(r"s\d+\.ts", name) or start < last - 0.3 or not (1 <= stop-start <= 18):
+                        break
+                    if end + seek + stop > audio_seconds + 4:
+                        break
+                    rows.append((name, end + seek + start, end + seek + stop))
+                    last = stop
+                if not rows:
+                    return 0
+                with self.lock:
+                    additions = []
+                    for name, start, stop in rows:
+                        dest = self.buf / f"{part}_repair_{name}"
+                        (root / name).replace(dest)
+                        additions.append(f"{dest.name},{start:.6f},{stop:.6f}")
+                    with listing.open("a", encoding="utf-8") as file:
+                        file.write("\n" + "\n".join(additions) + "\n")
+                    tail.unlink(missing_ok=True)
+                return last
+        except (OSError, ValueError, RuntimeError):
+            # No trustworthy timestamps: keep the original file for diagnostics, don't invent video.
+            return 0
 
     def _scan_segments(self):
         """Pick up buffer pieces ffmpeg has finished writing."""
@@ -634,12 +690,20 @@ class Session:
 
     def _local_clip(self, ws, now, *, explicit=False):
         st = self.settings
-        ws = max(ws, now - 100)
+        existing = [c for c in self.job["clips"] if c.get("status") not in ("error", "skipped")]
         groups = self._continuous_segments()
+        if not existing and groups:
+            # Give the first draft a chance to use footage before a long commercial pause.
+            ws = max(groups[0][0][1], now - max(100, min(1200, st.get("buffer_min", 20) * 60)))
+        else:
+            ws = max(ws, now - 100)
         intervals = [pair for g in groups if g[-1][2] > ws and g[0][1] < now
                      for pair in self._without_ads(g, max(ws, g[0][1]), min(now, g[-1][2]))]
         usable = [(a, b) for a, b in intervals if b - a >= st["min_len"]]
         if not usable:
+            if time.monotonic() >= getattr(self, "_next_empty_note", 0):
+                self._verdict({"t": round(now)}, "В буфере пока нет достаточно длинного отрывка без рекламы")
+                self._next_empty_note = time.monotonic() + 30
             return
         ws, now = usable[-1]
         if now - ws < st["min_len"]:
