@@ -1888,6 +1888,7 @@ function drawAdd(variant) {
         <p class="sub">Вставка внутри клипа идёт поверх стоп-кадра. Постролл проигрывается отдельным финальным фрагментом после клипа. Можно выбрать один вариант или оба.</p>
       </fieldset>
       ${langSeg((c == null ? void 0 : c.lang) || "ru")}
+      <label class="ck ob wide"><input type="checkbox" id="o_download_full"> Скачать исходное видео целиком <small>Для длинных видео обычно скачиваются только выбранные отрывки.</small></label>
       <div class="ob wide"><div class="ot">Клипы</div><div class="nsteps">
         ${stepper("o_max", "Количество", (_a = c == null ? void 0 : c.max_clips) != null ? _a : 6, 1, 20, 1, "")}
         ${stepper("o_min", "Минимум", (_b = c == null ? void 0 : c.min_len) != null ? _b : 15, 5, 120, 5, "с")}
@@ -2041,6 +2042,7 @@ function jobOptions() {
     description_text: $("#o_desc").value.trim(),
     lang: ((_a = $("#o_lang")) == null ? void 0 : _a.value) || "en"
   };
+  if ($("#o_download_full").checked) o.download_full = true;
   if (n("#o_from") !== null) o.range_start = n("#o_from") * 60;
   if (n("#o_to") !== null) o.range_end = n("#o_to") * 60;
   return o;

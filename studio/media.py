@@ -7,6 +7,8 @@ import tempfile
 from functools import wraps
 import re
 import subprocess
+import sys
+import signal
 import time
 from pathlib import Path
 
@@ -281,6 +283,111 @@ class DownloadTemporarilyUnavailable(RuntimeError):
     """The upstream source is temporarily unavailable after retrying."""
 
 
+def _download_interrupted(error):
+    if isinstance(error, (ConnectionError, TimeoutError)):
+        return True
+    return bool(re.search(
+        r"10054|connection (?:reset|aborted|timed out)|remote end closed|timed out|incompleteread|"
+        r"HTTP(?: error)?[ :]+(?:500|502|503|504)\b|service unavailable", str(error), re.I))
+
+
+def _stop_download(proc):
+    """Terminate the whole downloader, including its FFmpeg child."""
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill.exe", "/PID", str(proc.pid), "/T", "/F"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=10)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    if proc.poll() is None:
+        proc.kill()
+    proc.wait(timeout=10)
+
+
+def _youtube_download_once(url, folder, fmt, *, section=None, exact=False, on_progress=None, hls=False):
+    """A fresh worker so a stuck network read or FFmpeg child can be stopped without killing the app."""
+    cmd = [sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
+           "--socket-timeout", "15", "--retries", "0", "--fragment-retries", "2",
+           "--abort-on-unavailable-fragments", "--concurrent-fragments", "12",
+           "--newline", "--progress", "--progress-template",
+           "download:VM_BYTES %(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s",
+           "--format", fmt, "--merge-output-format", "mp4", "-o", str(folder / "media.%(ext)s")]
+    if config.YT_COOKIES.is_file():
+        cmd += ["--cookies", str(config.YT_COOKIES)]
+    if section:
+        cmd += ["--download-sections", f"*{max(0, section[0]):.3f}-{section[1]:.3f}",
+                "--downloader-args", "ffmpeg_i:-rw_timeout 15000000"]
+        if exact:
+            cmd += ["--force-keyframes-at-cuts"]
+    log = folder / "download.log"
+    download_path = folder / "progress.log"
+    last_change = time.monotonic()
+    previous = ()
+    progress_offset = 0
+    with log.open("wb") as output, download_path.open("wb") as progress:
+        proc = subprocess.Popen(cmd + ["--", url], stdout=progress, stderr=output, creationflags=NO_WINDOW,
+                                start_new_session=os.name != "nt")
+        try:
+            while proc.poll() is None:
+                files = []
+                for p in folder.glob("media*"):
+                    with contextlib.suppress(FileNotFoundError):
+                        files.append((p.name, p.stat().st_size))
+                files.sort()
+                if tuple(files) != previous:
+                    previous, last_change = tuple(files), time.monotonic()
+                if on_progress:
+                    with download_path.open("rb") as inp:
+                        inp.seek(progress_offset)
+                        output_lines = inp.read()
+                    for line in output_lines[:output_lines.rfind(b"\n") + 1].splitlines():
+                        m = re.fullmatch(rb"VM_BYTES (\d+) (\d+)", line)
+                        if m and int(m[2]):
+                            on_progress(min(.99, int(m[1])/int(m[2])))
+                    progress_offset += output_lines.rfind(b"\n") + 1
+                if time.monotonic() - last_change > (150 if hls else 55):
+                    raise TimeoutError("YouTube download timed out without file progress.")
+                time.sleep(.5)
+        finally:
+            _stop_download(proc)
+    if proc.returncode:
+        detail = log.read_text(encoding="utf-8", errors="replace")[-2000:]
+        detail = re.sub(r"https?://[^\s'\"]+", "[URL]", detail)
+        raise RuntimeError(detail.strip() or "YouTube download failed.")
+    return _biggest(folder, "media")
+
+
+def _youtube_download(url, folder, stem, *, height=720, audio=False, section=None, exact=False, on_progress=None):
+    """Try direct HTTPS first, then native HLS on network errors or unavailable direct formats."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for use_hls in (False, True):
+        p = "m3u8_native" if use_hls else "https"
+        protocol = f"[protocol={p}]"
+        if audio:
+            fmt = f"ba{protocol}[ext=m4a]/ba{protocol}/b{protocol}"
+        else:
+            fmt = (f"bv{protocol}[height<={height}][vcodec^=avc1]+ba{protocol}[ext=m4a]/"
+                   f"bv{protocol}[height<={height}]+ba{protocol}/b{protocol}[height<={height}]")
+        try:
+            with tempfile.TemporaryDirectory(prefix="yt-hls-" if use_hls else "yt-http-", dir=folder,
+                                             ignore_cleanup_errors=True) as scratch:
+                with _youtube_guard(url):
+                    downloaded = _youtube_download_once(url, Path(scratch), fmt, section=section, exact=exact,
+                                                        on_progress=on_progress, hls=use_hls)
+                dest = folder / (stem + downloaded.suffix)
+                retry_file_busy(lambda: os.replace(downloaded, dest))
+                return dest
+        except (TimeoutError, RuntimeError) as e:
+            if isinstance(e, YouTubeBlocked) or use_hls or not (
+                _download_interrupted(e) or "requested format is not available" in str(e).lower()
+            ):
+                raise
+
+
 def _staged_download(download_fn):
     """On Windows, isolate FFmpeg and yt-dlp work from paths with spaces or non-ASCII."""
     @wraps(download_fn)
@@ -292,11 +399,7 @@ def _staged_download(download_fn):
                 except Exception as err:
                     cause = str(err).lower()
                     cancelled = isinstance(err, (YouTubeBlocked, FileNotFoundError))
-                    transient = isinstance(err, (ConnectionError, TimeoutError)) or any(
-                        item in cause for item in ("winerror 10054", "connection reset", "remote end closed",
-                                                   "timed out", "incompleteread", "connection aborted",
-                                                   "http error 500", "http error 502", "http error 503", "http error 504")
-                    )
+                    transient = _download_interrupted(err)
                     busy = windows_file_busy(err)
                     if cancelled or not (transient or busy):
                         raise
@@ -321,6 +424,8 @@ def _staged_download(download_fn):
 @_staged_download
 def download_audio(url: str, job_dir: Path, on_progress=None) -> Path:
     """Audio only: a few seconds even for long videos, and all the AI needs to pick clips."""
+    if is_youtube(url):
+        return _youtube_download(url, job_dir, "audio_src", audio=True, on_progress=on_progress)
     def hook(d):
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
         if on_progress and d.get("status") == "downloading" and total:
@@ -335,6 +440,8 @@ def download_audio(url: str, job_dir: Path, on_progress=None) -> Path:
 @_staged_download
 def download(url: str, job_dir: Path, height=720) -> Path:
     """The whole video. Used for shorter videos, where this is quicker than fetching pieces."""
+    if is_youtube(url):
+        return _youtube_download(url, job_dir, "source", height=height)
     with _youtube_guard(url), _ydl({"format": _video_format(height), "merge_output_format": "mp4",
                                     "outtmpl": str(job_dir / "source.%(ext)s")}) as ydl:
         ydl.download([url])
@@ -345,6 +452,8 @@ def download(url: str, job_dir: Path, height=720) -> Path:
 def download_section(url: str, out_dir: Path, stem: str, start: float, end: float, height=720, exact=False) -> Path:
     """Just one stretch of the video. The cut lands on a keyframe, so find_offset() pins the true start; with
     exact=True the cut is made at exactly `start` instead (slower), for when there is nothing to match against."""
+    if is_youtube(url):
+        return _youtube_download(url, out_dir, stem, height=height, section=(start, end), exact=exact)
     from yt_dlp.utils import download_range_func
     out_dir.mkdir(parents=True, exist_ok=True)
     opts = {"format": _video_format(height), "merge_output_format": "mp4", "outtmpl": str(out_dir / (stem + ".%(ext)s")),

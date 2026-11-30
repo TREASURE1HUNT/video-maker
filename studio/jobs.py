@@ -135,7 +135,7 @@ def clean_options(options) -> dict:
                 raise ValueError("Укажите угол веб-камеры.")
             out[k] = v
             continue
-        if k in ("topic_auto", "topic_autopost", "autopost_disabled", "no_ai"):
+        if k in ("topic_auto", "topic_autopost", "autopost_disabled", "no_ai", "download_full"):
             if type(v) is not bool:
                 raise ValueError("Неверная настройка публикации по теме.")
             out[k] = v
@@ -822,7 +822,7 @@ def _run_job(job):
             _set(job, thumb=True)
         usage.set_context(job["creator"], meta["title"])
         span = (o["range_end"] or meta["duration"]) - (o["range_start"] or 0)
-        pieces = span > LONG_VIDEO or meta["duration"] <= 0
+        pieces = (span > LONG_VIDEO and not o.get("download_full")) or meta["duration"] <= 0
         if not pieces:  # shorter video: fetch all of it in the background while the audio is worked on
             video = fetch.submit(media.download, src["url"], d, int(o["quality"]))
         seen = [-1.0]
@@ -856,6 +856,13 @@ def _run_job(job):
     hi = min(len(audio), int(o["range_end"] * 16000)) if o["range_end"] else len(audio)
     if hi <= lo:
         raise ValueError("Выбранный диапазон не содержит видео. Проверьте начало и конец в параметрах.")
+    if video is not None and o.get("download_full"):
+        _set(job, stage="Скачиваем исходное видео целиком")
+        try:
+            video.result()
+        except Exception:
+            fetch.shutdown(wait=True)
+            raise
     span = (hi - lo) / 16000
     db = media.loudness_per_second(audio[lo:hi])
 
