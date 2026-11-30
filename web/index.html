@@ -939,6 +939,25 @@ html,body{overflow-x:clip}
 .studio-handoff summary{cursor:pointer;color:var(--text);font-weight:600}
 .studio-handoff p,.studio-handoff .row{margin-top:8px}
 .studio-handoff .row{flex-wrap:wrap}
+/* Startup: the editing timeline assembles while the local API responds. */
+#boot-state{min-height:min(400px,58vh);display:grid;place-items:center;text-align:center;padding:28px}
+#boot-state[hidden]{display:none}
+.boot-inner{display:grid;justify-items:center;gap:12px;width:min(100%,300px)}
+.boot-mark{display:block;width:88px;height:88px;object-fit:contain;animation:boot-mark-in .42s cubic-bezier(.2,.8,.25,1) both}
+#boot-title{margin:4px 0 0;font-size:clamp(21px,4vw,28px);line-height:1.15;color:var(--surface-ink)}
+#boot-detail,#boot-retry{margin:0;color:var(--dim)}
+.boot-timeline{display:flex;gap:4px;width:min(188px,100%);height:14px;position:relative;margin:4px 0}
+.boot-timeline i{flex:1;border:1px solid var(--line-2);border-radius:3px;background:var(--brand-soft);animation:boot-frame 1.4s ease-in-out infinite}
+.boot-timeline i:nth-child(2){animation-delay:.10s}.boot-timeline i:nth-child(3){animation-delay:.20s}
+.boot-timeline i:nth-child(4){animation-delay:.30s}.boot-timeline i:nth-child(5){animation-delay:.40s}
+.boot-timeline::after{content:"";position:absolute;left:0;top:-4px;bottom:-4px;width:2px;background:var(--brand);border-radius:1px;animation:boot-scrub 1.4s ease-in-out infinite}
+#boot-state[data-failed] .boot-timeline{display:none}
+#app.boot-ready #view{animation:boot-view-in .30s ease-out both}
+@keyframes boot-mark-in{from{opacity:0;transform:translateY(8px) scale(.91)}to{opacity:1;transform:none}}
+@keyframes boot-frame{0%,65%,100%{background:var(--brand-soft)}30%{background:var(--brand)}}
+@keyframes boot-scrub{0%,100%{left:0;opacity:.7}65%,85%{left:calc(100% - 2px);opacity:1}}
+@keyframes boot-view-in{from{opacity:.45;transform:translateY(5px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.boot-timeline::after{display:none}}
 </style>
 </head>
 <body>
@@ -956,10 +975,14 @@ html,body{overflow-x:clip}
     <div id="vbanner"></div>
     <div id="heroSlot"></div>
     <div class="content" id="boot-state" role="status">
-      <h2 id="boot-title">Запускаем clip maker…</h2>
-      <p id="boot-detail">Ждём ответа локального сервера.</p>
-      <p id="boot-retry" hidden><a href="/app">Попробовать снова</a></p>
-      <noscript><p>Включите JavaScript, чтобы открыть приложение.</p></noscript>
+      <div class="boot-inner">
+        <img class="boot-mark" src="/brand/video-maker.png?v=clip-maker-2" alt="" width="88" height="88">
+        <h2 id="boot-title">Запускаем clip maker…</h2>
+        <div class="boot-timeline" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <p id="boot-detail">Подключаемся к локальному серверу.</p>
+        <p id="boot-retry" hidden><a href="/app">Попробовать снова</a></p>
+        <noscript><p>Включите JavaScript, чтобы открыть приложение.</p></noscript>
+      </div>
     </div>
     <div class="content" id="view"></div>
   </main>
@@ -979,12 +1002,19 @@ html,body{overflow-x:clip}
   var state = document.getElementById("boot-state");
   function fail() {
     if (state.hidden) return;
+    state.dataset.failed = "";
     document.getElementById("boot-title").textContent = "Не удалось загрузить clip maker";
     document.getElementById("boot-detail").textContent = "Проверьте, что сервер запущен через Start-video-maker.cmd, и попробуйте снова.";
     document.getElementById("boot-retry").hidden = false;
   }
   var timer = setTimeout(fail, 15000);
-  window.videoMakerReady = function () { clearTimeout(timer); state.hidden = true; };
+  window.videoMakerReady = function () {
+    clearTimeout(timer);
+    state.hidden = true;
+    var app = document.getElementById("app");
+    app.classList.add("boot-ready");
+    setTimeout(function () { app.classList.remove("boot-ready"); }, 350);
+  };
   window.videoMakerBootFailed = function (error) { clearTimeout(timer); fail(); console.error("clip maker: startup", error); };
 })();
 </script>
@@ -994,6 +1024,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s != null ? s : "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const I = {
+  "release": '<path d="M52 32h90l46 46v22h-16V88h-40V48H52v160h91v16H52a16 16 0 0 1-16-16V48a16 16 0 0 1 16-16Zm96 27v13h13l-13-13ZM68 112h64v16H68zm0 40h48v16H68zm121-38 12 39 39 12-39 12-12 39-12-39-39-12 39-12 12-39Z"/>',
   "github": '<path fill-rule="evenodd" transform="scale(16)" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>',
   "instagram": '<rect x="32" y="32" width="192" height="192" rx="56" fill="none" stroke="currentColor" stroke-width="18"/><circle cx="128" cy="128" r="42" fill="none" stroke="currentColor" stroke-width="18"/><circle cx="184" cy="72" r="13"/>',
   "chat": '<path d="M128,24A104,104,0,0,0,36.18,176.88L24.83,210.93a16,16,0,0,0,20.24,20.24l34.05-11.35A104,104,0,1,0,128,24Zm0,192a87.87,87.87,0,0,1-44.06-11.81,8,8,0,0,0-6.54-.67L40,216,52.47,178.6a8,8,0,0,0-.66-6.54A88,88,0,1,1,128,216Zm12-88a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm-44,0a12,12,0,1,1-12-12A12,12,0,0,1,96,128Zm88,0a12,12,0,1,1-12-12A12,12,0,0,1,184,128Z"/>',
@@ -1596,7 +1627,7 @@ function openAcct() {
   const u = S.status.user;
   const on = S.status.accounts !== false;
   p.innerHTML = `${on ? `<div class="who2"><b>${esc(u.name)}</b><span>${esc(u.email)}</span></div>` : ""}
-    <button data-act="go" data-v="settings">${ic("cog")}Настройки</button><button data-act="go" data-v="usage">${ic("chart")}Использование ИИ</button>${S.status.in_app_update ? '<button data-act="updateapp">' + ic("down") + "Обновить приложение</button>" : ""}<button data-act="releasenotes">${ic("list")}Что нового</button><button data-act="tour">${ic("play")}Пройти обзор</button><button data-act="feedback">${ic("chat")}Сообщить о проблеме</button>
+    <button data-act="go" data-v="settings">${ic("cog")}Настройки</button><button data-act="go" data-v="usage">${ic("chart")}Использование ИИ</button>${S.status.in_app_update ? '<button data-act="updateapp">' + ic("down") + "Обновить приложение</button>" : ""}<button data-act="releasenotes">${ic("release")}Что нового</button><button data-act="tour">${ic("play")}Пройти обзор</button><button data-act="feedback">${ic("chat")}Сообщить о проблеме</button>
     ${on ? `<button class="danger" data-act="logout">${ic("signout")}Выйти</button>` : ""}`;
   openPop(p, $("[data-act=acctmenu]"));
 }
