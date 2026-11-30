@@ -496,12 +496,25 @@ class Session:
     def _without_ai(self):
         return self.job["options"].get("no_ai", False) or not config.ai_ready()
 
+    def _continuous_segments(self):
+        with self.lock:
+            segments = [s for s in self.segments if s[0].is_file()]
+        groups = []
+        for segment in segments:
+            if not groups or segment[1] > groups[-1][-1][2] + 2:
+                groups.append([])
+            groups[-1].append(segment)
+        return groups
+
     def _local_clip(self, ws, now):
         st = self.settings
         ws = max(ws, now - 100)
-        if self.segments:
-            ws = max(ws, self.segments[0][1])
-            now = min(now, self.segments[-1][2])
+        groups = self._continuous_segments()
+        intervals = [(max(ws, g[0][1]), min(now, g[-1][2])) for g in groups]
+        usable = [(a, b) for a, b in intervals if b - a >= st["min_len"]]
+        if not usable:
+            return
+        ws, now = usable[-1]
         if now - ws < st["min_len"]:
             return
         recent = [c for c in self.job["clips"] if c.get("review_required") and time.time() - c.get("made_at", 0) < 3600]
@@ -518,6 +531,7 @@ class Session:
             clip.update(start=clip["start"]+ws, end=clip["end"]+ws, title=self.job["title"])
             self._add_clip(clip)
             self._verdict({"t":round(now)}, "Черновой клип без облачного ИИ")
+            return True
 
     def _ai_check(self, window=None, why=None):
         """Judge 1 reads only the words. If it finds a moment, judge 2 reads only the loudness and chat activity
@@ -532,7 +546,10 @@ class Session:
         previous_check = self.last_check
         self.last_check = self.t_done
         if self._without_ai():
-            return self._local_clip(ws, now)
+            if not self._local_clip(ws, now) and not self.job["clips"] and not self.ended:
+                self.last_check = previous_check
+                self.ai_retry_at = time.time() + 5
+            return
         win = [w for w in self.words if ws <= w["s"] <= now]
         recent = [c for c in self.job["clips"] if c.get("score", 0) > 0 and time.time() - c.get("made_at", 0) < 3600]
         last_clip = max((c.get("made_at", 0) for c in self.job["clips"]), default=self.started_at)
@@ -685,8 +702,9 @@ class Session:
             elif time.time() - moved_at > 20:
                 break               # the picture has stopped arriving: waiting will not help
             time.sleep(1)
-        with self.lock:
-            segs = [s for s in self.segments if s[2] > clip["start"] - PAD and s[1] < clip["end"] + PAD and s[0].exists()]
+        groups = self._continuous_segments()
+        group = next((g for g in groups if g[0][1] <= clip["start"] + 2 and g[-1][2] >= clip["end"] - 2), [])
+        segs = [item for item in group if item[2] > clip["start"] - PAD and item[1] < clip["end"] + PAD]
         if not segs or segs[0][1] > clip["start"] + 2:
             clip.update(status="error", error="That part of the stream is no longer in the buffer.")
             jobs.save(self.job)
@@ -809,7 +827,8 @@ class Session:
                 elif sp and (self.t_done >= sp["t"] + self.AUTO_AFTER or (self.ended and not busy)):
                     self.spike = None
                     self._ask_ai((sp["t"] - self.AUTO_BEFORE, sp["t"] + self.AUTO_AFTER), "Jump: " + sp["why"])
-                elif self.t_done - self.last_check >= every * 60 or (self.ended and not busy and self.t_done > self.last_check):
+                elif (self._without_ai() and self.last_check == 0 and self.t_done >= self.settings["min_len"] + 15
+                      or self.t_done - self.last_check >= every * 60 or (self.ended and not busy and self.t_done > self.last_check)):
                     self._ask_ai()
                 self._publish()
             except Exception as e:  # noqa: BLE001
