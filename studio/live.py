@@ -880,14 +880,22 @@ class Session:
         """Where `src` really starts on the transcript clock. The video pieces and the audio feed keep separate
         clocks that drift apart, so transcribe the clip's own audio and line its words up with the live words.
         Local speech model only: no AI calls."""
+        from . import fetch_model
+        lang = self.job.get("lang") or fetch_model.DEFAULT
+        with self.lock:
+            near = [w for w in self.words if guess - 15 <= w["s"] <= guess + dur + 15]
+        # Do not fetch a speech model or call a remote recognizer just to align a clip.
+        # Without a transcript to match, the recorder clock is already the best estimate.
+        if len(near) < 4 or transcribe.REMOTE or not fetch_model.ready(lang):
+            return guess
         key = lambda w: _plain(w).replace("'", "")
         try:
             wav = src.with_suffix(".wav")
-            media.extract_audio(src, wav)
-            heard = transcribe.transcribe(media.load_audio(wav), lang=self.job.get("lang") or "en")
-            wav.unlink(missing_ok=True)
-            with self.lock:
-                near = [w for w in self.words if guess - 15 <= w["s"] <= guess + dur + 15]
+            try:
+                media.extract_audio(src, wav)
+                heard = transcribe.transcribe(media.load_audio(wav), lang=lang)
+            finally:
+                wav.unlink(missing_ok=True)
             diffs = []
             for h in heard:
                 k = key(h["w"])
