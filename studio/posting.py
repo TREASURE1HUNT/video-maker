@@ -118,6 +118,22 @@ def on_clip_ready(job, clip):
     if job.get("retry_without_posting"):
         return
     opts = job.get("options", {})
+    if job.get("kind") == "live" and job.get("creator"):
+        # Streamer-specific destinations are an explicit allow-list. Never fall through
+        # to a topic route if this creator has no eligible selected accounts.
+        c = creators.get(job["creator"])
+        if opts.get("autopost_disabled") or not c or not c["autopost"]:
+            return
+        if clip.get("local_selection"):
+            if not opts.get("no_ai") or opts.get("autopost_disabled") is not False:
+                return
+        elif clip.get("review_required") or opts.get("no_ai") or clip.get("score", 0) < c["post_min_score"]:
+            return
+        ids = [aid for aid in dict.fromkeys(c["accounts"])
+               if (accounts.get(aid) or {}).get("platform") in ("youtube", "instagram")]
+        if ids:
+            enqueue(job, clip, ids)
+        return
     if clip.get("local_selection"):
         if opts.get("autopost_disabled") is not False:
             return

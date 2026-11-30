@@ -896,6 +896,15 @@ dialog[open]{animation:fadein .16s ease}
 [data-theme="dark"] .step .n{background:var(--bg);color:var(--text)}
 [data-theme="dark"] .range label:focus-within{border-color:var(--brand)}
 #updateNotice,#releaseNotes{width:min(460px,calc(100vw - 30px));margin:auto}
+.release-history{display:grid;gap:6px;max-height:min(260px,32vh);overflow:auto}
+.release-history details{padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-sm)}
+.release-history summary{cursor:pointer;font-weight:600;color:var(--text)}
+.release-history .release-changes{margin-top:8px;max-height:none;overflow:visible}
+.creator-destinations{display:grid;gap:10px;margin:12px 0 16px}
+.creator-destinations fieldset{min-width:0;border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
+.creator-destinations legend{padding:0 6px;font-weight:650;color:var(--text)}
+.creator-destinations .ck{height:auto;min-height:36px;overflow-wrap:anywhere}
+
 .release-changes{display:grid;gap:10px;max-height:225px;overflow:auto}
 .release-changes section{display:grid;gap:4px}.release-changes ul{max-height:none;overflow:visible}
 #updateNotice::backdrop{background:rgba(0,0,0,.42)}
@@ -1719,6 +1728,13 @@ function installedNotes(build) {
   } catch {}
   return S.status.release_notes || [];
 }
+function releaseHistory(build) {
+  const entries = (S.status.release_history || []).filter(r => r.build && r.build !== build);
+  if (!entries.length) return "";
+  return `<h3>Предыдущие обновления</h3><div class="release-history">
+    ${entries.map(r => `<details><summary>Версия ${esc(r.build)} · ${esc(r.notes?.[0]?.title || "Что изменилось")}</summary>
+      ${changeList(r.notes, "Описание недоступно.")}</details>`).join("")}</div>`;
+}
 function showReleaseNotes(build, notes, updated = false) {
   const d = $("#releaseNotes");
   if (!d || d.open) return;
@@ -1727,6 +1743,7 @@ function showReleaseNotes(build, notes, updated = false) {
     <h2 id="releaseNotesTitle">Что нового${build ? " · " + esc(build) : ""}</h2>
     ${updated ? '<p class="help">Приложение успешно обновилось.</p>' : ""}
     ${changeList(notes, "Для этой версии список изменений не сохранён.")}
+    ${releaseHistory(build)}
     <div class="dlg-foot"><button class="btn primary" autofocus>Понятно</button></div>
   </form>`;
   d.showModal();
@@ -3090,13 +3107,20 @@ function drawCreatorForm() {
             ${c.postroll_id ? '<label class="ck"><input type="checkbox" id="creator_postroll_remove">Удалить сохранённый постролл</label>' : ""}
           </div>
         </fieldset></div>
-    <div class="card"><h2>Публикация</h2><p class="help">${A.length ? "Выберите аккаунты для публикации клипов автора. Один аккаунт можно привязать к нескольким авторам." : "Аккаунты пока не подключены. Подключите их в настройках."}</p>
-      ${A.length ? `<div class="row" style="margin-bottom:16px">${A.map((a) => `<label class="ck"><input type="checkbox" data-acc value="${esc(a.id)}" ${c.accounts.includes(a.id) ? "checked" : ""}>${esc(a.label)} · ${esc(a.name)}</label>`).join("")}</div>` : `<button class="btn" data-act="go" data-v="settings" style="margin-bottom:16px">${ic("cog")}Открыть настройки</button>`}
-      <div class="fields"><label class="sw span"><input type="checkbox" data-k="autopost" ${c.autopost ? "checked" : ""}><span>Публиковать новые клипы автоматически<small>Клипы с высокой оценкой публикуются без подтверждения.</small></span></label>
+    <div class="card"><h2>Каналы публикации · ${esc(c.name)}</h2>
+      <p class="help">Выберите каналы, куда должны идти клипы с эфиров именно этого стримера. Привязки других авторов не изменятся.</p>
+      ${A.length ? `<div class="creator-destinations">${Object.entries({youtube:"YouTube",instagram:"Instagram",tiktok:"TikTok"}).map(([platform,label]) => {
+        const matches = A.filter(a => a.platform === platform);
+        if (!matches.length) return "";
+        return `<fieldset><legend>${esc(label)}${platform === "tiktok" ? " · вручную" : ""}</legend><div class="row">
+          ${matches.map(a => `<label class="ck"><input type="checkbox" data-acc value="${esc(a.id)}" ${c.accounts.includes(a.id) ? "checked" : ""}> ${esc(a.name)}</label>`).join("")}</div></fieldset>`;
+      }).join("")}</div>` : `<p class="sub">Пока нет подключённых аккаунтов. После подключения здесь появится список доступных каналов.</p>`}
+      <button class="btn" data-act="go" data-v="settings" data-tab="apps" style="margin-bottom:16px">${ic("plug")}Подключить аккаунты</button>
+      <div class="fields"><label class="sw span"><input type="checkbox" data-k="autopost" ${c.autopost ? "checked" : ""}><span>Публиковать новые клипы автоматически<small>Клипы с подходящей оценкой идут только на отмеченные YouTube и Instagram. TikTok публикуется вручную с выбором видимости.</small></span></label>
         <label class="f">Минимальная оценка для автопубликации<input data-k="post_min_score" type="number" min="0" max="100" value="${c.post_min_score}"></label>
         <label class="f">Интервал между публикациями на одном аккаунте (мин.)<input data-k="post_gap_min" type="number" value="${c.post_gap_min}"></label>
         <label class="f">Максимум публикаций на аккаунт в день<input data-k="daily_cap" type="number" value="${c.daily_cap}"></label>
-        <label class="f">Кто видит публикации (YouTube, TikTok)<select data-k="privacy">${opts({ public: "Для всех", unlisted: "По ссылке", private: "Только я" }, c.privacy)}</select></label>
+        <label class="f">Кто видит публикации на YouTube<select data-k="privacy">${opts({ public: "Для всех", unlisted: "По ссылке", private: "Только я" }, c.privacy)}</select></label>
         <label class="f">Ставка за 1000 просмотров ($)<input data-k="rate_per_1k" type="number" step="0.1" min="0" value="${c.rate_per_1k}"></label>
         <label class="f span">Строка для каждой публикации (авторство, тег кампании)<input data-k="post_footer" value="${esc(c.post_footer)}" placeholder="Фрагмент эфира @стример"></label></div></div>
     <div class="card danger-card"><h2>Удалить автора</h2><p class="help">Удаляет автора «${esc(c.name)}», его настройки, видео и клипы. Восстановить их нельзя.</p>
@@ -3110,7 +3134,7 @@ const creatorForm = () => {
       if (i.checked) d[i.dataset.k] = i.value;
     } else d[i.dataset.k] = i.type === "checkbox" ? i.checked : i.value;
   });
-  d.accounts = $$("#cform [data-acc]:checked").map((i) => i.value);
+  if ($("#cform [data-acc]")) d.accounts = $$("#cform [data-acc]:checked").map((i) => i.value);
   return d;
 };
 const dirty = (on) => {
@@ -3750,6 +3774,7 @@ function drawClipDlg(full) {
           ${c.cover_auto && c.cover ? `<a class="btn" href="${m}${esc(c.cover)}?download=1&amp;v=${c.version}">Скачать готовую обложку</a>` : ""}
           <button class="btn" type="button" data-act="generatecover">Собрать свою обложку</button>` : ""}
         <h3>Опубликовать</h3>
+        ${c.status === "done" && !c.media_removed && j.creator && S.creators.some(x => x.id === j.creator && x.accounts?.length) ? `<button class="btn sm" type="button" data-act="pickcreatoraccounts" data-cid="${esc(j.creator)}">Выбрать только каналы автора</button>` : ""}
         <div id="dposts" class="row" style="gap:4px"></div>
         ${c.status === "done" && !c.media_removed ? studioHandoff(j, c, m) : ""}
         ${((_a = S.status.connect) == null ? void 0 : _a.tiktok) ? `<p class="sub"><a class="lnk" href="/oauth/tiktok/start" target="_blank" rel="noopener">Войти в другой аккаунт TikTok</a>. Для отправки выберите аккаунт и видимость вручную.</p>` : ""}
@@ -4547,6 +4572,14 @@ document.addEventListener("click", async (e) => {
         b.disabled = false;
         b.textContent = was;
       }
+    }
+    if (a === "pickcreatoraccounts") {
+      const ids = new Set(S.creators.find(c => c.id === d.cid)?.accounts || []);
+      $$("#clipdlg [data-pacc]").forEach(input => {
+        const wanted = !input.disabled && ids.has(input.value);
+        if (input.checked !== wanted) { input.checked = wanted; input.dispatchEvent(new Event("change", {bubbles:true})); }
+      });
+      return;
     }
     if (a === "postnow" || a === "postqueue") {
       const accs = $$("#clipdlg [data-pacc]:checked").map((i) => i.value);
