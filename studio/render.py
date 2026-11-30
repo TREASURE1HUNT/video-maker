@@ -14,12 +14,20 @@ W, H = config.OUT_W, config.OUT_H
 
 # ASS colours are &HBBGGRR. `size` is the ASS font size (line height); _Font turns it into real pixels.
 STYLES = {
-    "bounce": {"label": "Bounce", "font": "Poppins ExtraBold", "size": 132, "base": "FFFFFF", "active": "00F0FF",
+    "bounce": {"label": "Прыгающие", "font": "Poppins ExtraBold", "size": 132, "base": "FFFFFF", "active": "00F0FF",
                "strong": "FFFFFF", "outline": 7, "pop": 112, "upper": True, "per": 3},
-    "hype": {"label": "Hype", "font": "Anton", "size": 152, "base": "FFFFFF", "active": "3C3CFF",
+    "hype": {"label": "Акцентные", "font": "Anton", "size": 152, "base": "FFFFFF", "active": "3C3CFF",
              "strong": "00D7FF", "outline": 7, "pop": 114, "upper": True, "per": 2},
-    "clean": {"label": "Clean", "font": "Poppins ExtraBold", "size": 100, "base": "FFFFFF", "active": "6BD7FF",
+    "clean": {"label": "Простые", "font": "Poppins ExtraBold", "size": 100, "base": "FFFFFF", "active": "6BD7FF",
               "strong": "FFFFFF", "outline": 5, "pop": 106, "upper": False, "per": 4},
+    "karaoke": {"label": "Караоке", "font": "Poppins ExtraBold", "size": 104, "base": "FFFFFF", "active": "A9F586",
+                "strong": "FFFFFF", "outline": 5, "pop": 100, "upper": False, "per": 4},
+    "neon": {"label": "Неон", "font": "Archivo Black", "size": 112, "base": "F9E9FF", "active": "FF9EDC",
+             "strong": "F9E9FF", "outline": 6, "edge": "4D1542", "shadow": 5, "pop": 108, "upper": True, "per": 3},
+    "cinema": {"label": "Кино", "font": "Poppins ExtraBold", "size": 84, "base": "F6F5FF", "outline": 4,
+               "upper": False, "per": 5, "line": True, "box": "171717"},
+    "mono": {"label": "Монохром", "font": "Archivo Black", "size": 104, "base": "111111", "outline": 0,
+             "upper": True, "per": 3, "line": True, "box": "FFFFFF"},
 }
 HOOK = {"font": "Poppins ExtraBold", "size": 96, "ink": "14100E", "box": "FFFFFF", "pad_x": 36, "pad_y": 22, "radius": 26,
         "max_w": 900}
@@ -178,7 +186,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{st['font']},{st['size']},&H00{st['base']},&H00{st['base']},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,{st['outline']},0,5,0,0,0,1
+Style: Cap,{st['font']},{st['size']},&H00{st['base']},&H00{st['base']},&H00{st.get('edge', '000000')},&H00000000,0,0,0,0,100,100,0,0,{3 if st.get('line') else 1},{st['outline']},{st.get('shadow', 0)},5,0,0,0,1
 Style: Hook,{HOOK['font']},{HOOK['size']},&H00{HOOK['ink']},&H00{HOOK['ink']},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
 
 [Events]
@@ -201,6 +209,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         for x in g:
             t = re.sub(r"[.,;:]+$", "", x["w"])
             texts.append(t.upper() if st["upper"] else t)
+        if st.get("line") and all(roman.drawable(t) for t in texts):
+            line = " ".join(texts)
+            size = st["size"]
+            width = f.width(line, size)
+            if width > CAP_MAX_W - 32:
+                size = max(16, int(size * (CAP_MAX_W - 32) / width))
+            pos = f"\\an5\\pos({W // 2},{cap_y - f.cap_shift(size):.0f})\\fs{size}\\fad(100,100)\\3c&H{st['box']}&\\bord{max(8, size // 5)}"
+            ev.append(f"Dialogue: 1,{_ts(g_start)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}}}{line}")
+            continue
         if not all(roman.drawable(t) for t in texts):
             # A script the caption font cannot draw (Japanese, Thai, Chinese...): its words cannot be measured, so
             # they are not placed one by one. The line is drawn whole and centred, in a font the system has for it.
@@ -228,12 +245,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             base = st["strong"] if _key(w["w"]) in strong else st["base"]
             if a - g_start >= 0.02:                                                   # waiting to be said
                 ev.append(f"Dialogue: 1,{_ts(g_start)},{_ts(a)},Cap,,0,0,0,,{{{pos}\\c&H{base}&}}{t}")
-            if b - a >= 0.02:                                                         # being said: colour and a quick pop, in front
-                ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\c&H{st['active']}&\\fscx94\\fscy94"
-                          f"\\t(0,90,\\fscx{p}\\fscy{p})\\t(90,200,\\fscx{p - 5}\\fscy{p - 5})}}{t}")
-            if g_end - b >= 0.02:                                                     # said
-                ev.append(f"Dialogue: 1,{_ts(b)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}\\c&H{base}&\\fscx{p - 5}\\fscy{p - 5}"
-                          f"\\t(0,90,\\fscx100\\fscy100)}}{t}")
+            if b - a >= 0.02:
+                pop = "" if st["pop"] == 100 else (f"\\fscx94\\fscy94\\t(0,90,\\fscx{p}\\fscy{p})"
+                                                     f"\\t(90,200,\\fscx{p - 5}\\fscy{p - 5})")
+                ev.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{{pos}\\c&H{st['active']}&{pop}}}{t}")
+            if g_end - b >= 0.02:
+                settle = "" if st["pop"] == 100 else f"\\fscx{p - 5}\\fscy{p - 5}\\t(0,90,\\fscx100\\fscy100)"
+                ev.append(f"Dialogue: 1,{_ts(b)},{_ts(g_end)},Cap,,0,0,0,,{{{pos}\\c&H{base}&{settle}}}{t}")
     return head + "\n".join(ev) + "\n"
 
 

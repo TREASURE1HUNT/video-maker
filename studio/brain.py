@@ -354,23 +354,32 @@ def review_clips(db, words, count, min_len, max_len, duration):
     """Return clearly marked draft clips when an otherwise usable video has no AI picks."""
     if count < 1 or duration <= 0:
         return []
-    length = min(duration, max_len, max(min_len, 22))
-    picks = fallback_by_loudness(db, words, count, length, duration) if words else []
-    if not picks:
-        available = min(count, max(1, int(duration // length)))
-        for i in range(available):
-            start = 0.0 if available == 1 else (duration - length) * i / (available - 1)
-            picks.append({"start": start, "end": start + length})
+    # Reserve a non-overlapping window per draft. Prefer the upper part of
+    # the requested range, but leave room for the remaining clips.
+    available = min(count, max(1, int(duration // min_len)))
+    slot = duration / available
+    shortest, longest = min(slot, min_len), min(slot, max_len)
+    audio = loud_zscore(db)
+    stops = sorted(sentence_ends(words))
     result = []
-    for pick in picks:
-        start = min(max(0.0, pick["start"]), max(0.0, duration - length))
-        end = min(duration, start + length)
-        if _overlaps(start, end, result):
-            continue
+    for i in range(available):
+        left, right = i * slot, min(duration, (i + 1) * slot)
+        target = shortest + (longest - shortest) * (0.84, 0.72, 0.96)[i % 3]
+        first, last = int(np.ceil(left)), min(len(audio), int(np.ceil(right)))
+        if first < last:
+            peak = first + int(np.argmax(audio[first:last]))
+            start = min(max(left, peak - target * 0.45), max(left, right - target))
+        else:
+            start = left + (slot - target) / 2
+        end = min(right, start + target)
+        endings = [t for t in stops if start + shortest <= t <= min(right, start + longest)
+                   and abs(t - end) <= 4]
+        if endings:
+            end = min(endings, key=lambda t: abs(t - end))
         clip = _tidy({"score": 0, "category": "other", "reason": "Черновой отрывок: проверьте перед публикацией."}, start, end)
         clip.update(score=0, review_required=True)
         result.append(clip)
-    return sorted(result, key=lambda clip: clip["start"])
+    return result
 
 
 def _game_rules(game):
