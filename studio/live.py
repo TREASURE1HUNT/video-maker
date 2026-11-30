@@ -449,7 +449,15 @@ class Session:
             _, cut = next(transcribe._chunks(audio, 4.0, 6.5))
         lang = self.job.get("lang") or "en"
         from . import fetch_model
-        words = [] if self._without_ai() and (transcribe.REMOTE or not fetch_model.ready(lang)) else transcribe.transcribe(audio[:cut], lang=lang)
+        words = []
+        if time.monotonic() >= getattr(self, "_speech_retry", 0) and not (
+            self._without_ai() and (transcribe.REMOTE or not fetch_model.ready(lang))
+        ):
+            try:
+                words = transcribe.transcribe(audio[:cut], lang=lang)
+            except Exception as e:
+                self.job["ai"]["last_error"] = media_safe(e)
+                self._speech_retry = time.monotonic() + 30
         off = base / SR
         for w in words:
             w["s"], w["e"] = round(w["s"] + off, 2), round(w["e"] + off, 2)
@@ -516,7 +524,7 @@ class Session:
             groups[-1].append(segment)
         return groups
 
-    def _local_clip(self, ws, now):
+    def _local_clip(self, ws, now, *, explicit=False):
         st = self.settings
         ws = max(ws, now - 100)
         groups = self._continuous_segments()
@@ -527,10 +535,11 @@ class Session:
         ws, now = usable[-1]
         if now - ws < st["min_len"]:
             return
-        recent = [c for c in self.job["clips"] if c.get("review_required") and time.time() - c.get("made_at", 0) < 3600]
+        usable_clips = [c for c in self.job["clips"] if c.get("status") != "error"]
+        recent = [c for c in usable_clips if time.time() - c.get("made_at", 0) < 3600]
         if len(recent) >= st["live_per_hour"]:
             return
-        previous = max((c["end"] for c in self.job["clips"]), default=0)
+        previous = max((c["end"] for c in usable_clips), default=0)
         ws = max(ws, previous + (st["min_gap_min"] * 60 if previous else 0))
         if now - ws < st["min_len"]:
             return
@@ -538,7 +547,7 @@ class Session:
         clips = brain.review_clips(self.db[int(ws):int(now)+1], words, 1, st["min_len"], st["max_len"], now-ws)
         if clips:
             clip = clips[0]
-            clip.update(start=clip["start"]+ws, end=clip["end"]+ws, title=self.job["title"], local_selection=True)
+            clip.update(start=clip["start"]+ws, end=clip["end"]+ws, title=self.job["title"], local_selection=explicit, review_required=True)
             self._add_clip(clip)
             self._verdict({"t":round(now)}, "Черновой клип без облачного ИИ")
             return True
@@ -555,8 +564,12 @@ class Session:
             ws = max(0.0, now - max(every, 3) * 60 - 90)  # each check overlaps the last by 90 s, so nothing falls between
         previous_check = self.last_check
         self.last_check = self.t_done
+        def review_or_log(message):
+            if not self._local_clip(ws, now):
+                self._verdict(verdict, message)
+
         if self._without_ai():
-            if not self._local_clip(ws, now) and not self.job["clips"] and not self.ended:
+            if not self._local_clip(ws, now, explicit=bool(self.job["options"].get("no_ai"))) and not self.job["clips"] and not self.ended:
                 self.last_check = previous_check
                 self.ai_retry_at = time.time() + 5
             return
@@ -567,7 +580,7 @@ class Session:
         verdict = {"t": round(now), "transcript": None, "reaction": None, "trigger": why}
         if len(win) < 8:
             self.skipped += 1
-            return self._verdict(verdict, "Skipped: nobody talking")
+            return review_or_log("Мало речи для анализа")
         if len(recent) >= st["live_per_hour"] and not must:
             self.skipped += 1
             return self._verdict(verdict, f"Skipped: {st['live_per_hour']} clips this hour already")
@@ -582,13 +595,13 @@ class Session:
             if not self.ended:
                 self.last_check = previous_check
             self.ai_retry_at = time.time() + 30
-            return self._verdict(verdict, "ИИ не ответил. Повтор через 30 сек.")
+            return review_or_log("ИИ не ответил. Повтор через 30 сек.")
         self.checks += 1
         self.tokens += tok
         keep = [c for c in cands if c["score"] >= (40 if must else st["min_score"])]
         verdict["transcript"] = max((c["score"] for c in cands), default=0)
         if not keep:
-            return self._verdict(verdict, "Words judge: nothing clip-worthy")
+            return review_or_log("ИИ не нашёл подходящий отрывок")
         z = brain.loud_zscore(np.array(self.db, dtype=np.float32))
         lo, hi = int(ws), int(now) + 1
         people = self.chat_people()
@@ -629,6 +642,8 @@ class Session:
             must = False
             if added >= (1 if every <= 2 else 2):
                 break
+        if not added:
+            review_or_log("ИИ не подтвердил ни один отрывок")
 
     def _verdict(self, v, result):
         self.verdicts.append(dict(v, result=result))

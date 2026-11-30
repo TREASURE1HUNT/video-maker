@@ -314,7 +314,13 @@ function drawFeedback() {
   const f = S.fb;
   if (!f) return `<div class="empty"><b>Loading…</b></div>`;
   const seg = (k, l) => `<button class="${S.fbStatus === k ? "on" : ""}" data-act="fbfilter" data-k="${k}">${l}${k && f.counts[k] ? ` · ${num(f.counts[k])}` : ""}</button>`;
-  return `<div class="toolbar"><div class="seg">${seg("new", "New")}${seg("seen", "Seen")}${seg("done", "Done")}${seg("", "All")}</div></div>
+  return `<div class="card fbitem"><h3>Жалобы в Telegram</h3>
+    <p class="help">${f.telegram?.configured ? "Доставка настроена." : "Доставка ещё не настроена."}
+      Откройте личный чат с ботом и нажмите «Старт». Затем укажите токен и числовой ID чата.</p>
+    <div class="row"><label>Токен бота <input id="tgFeedbackToken" type="password" autocomplete="off"></label>
+      <label>ID личного чата <input id="tgFeedbackChat" type="text" inputmode="numeric" autocomplete="off"></label>
+      <button class="btn primary sm" data-act="fbtelegram">Отправить тест и сохранить</button></div></div>
+    <div class="toolbar"><div class="seg">${seg("new", "New")}${seg("seen", "Seen")}${seg("done", "Done")}${seg("", "All")}</div></div>
     ${f.items.length ? f.items.map(x => `<div class="card fbitem"><div class="fbtop"><span class="pill ${FBK[x.kind]?.[1] || ""}">${esc(FBK[x.kind]?.[0] || x.kind)}</span>
         <b>${esc(x.name || x.email || "Deleted account")}</b><span class="sub">${esc(x.email)} · ${esc(when(x.t))}${x.page ? " · " + esc(x.page) : ""}</span>
         <span class="pill ${x.status === "done" ? "ok" : x.status === "new" ? "warn" : ""}" style="margin-left:auto">${esc(x.status === "new" ? "New" : x.status === "seen" ? "Seen" : "Done")}</span></div>
@@ -392,6 +398,15 @@ document.addEventListener("click", async e => {
   try {
     if (a === "tab") { e.preventDefault(); return go(d.k); }
     if (a === "refresh") { await load(); await loadFeedback(); return toast("Up to date", "ok"); }
+    if (a === "fbtelegram") {
+      b.disabled = true;
+      try {
+        await send("/api/admin/feedback/telegram", {token: $("#tgFeedbackToken").value, chat: $("#tgFeedbackChat").value});
+        toast("Тест доставлен. Теперь жалобы будут приходить в этот чат.", "ok");
+        await loadFeedback();
+      } finally { b.disabled = false; }
+      return;
+    }
     if (a === "fbfilter") { S.fbStatus = d.k; return loadFeedback(); }
     if (a === "fbset") { await send(`/api/admin/feedback/${d.id}`, {status: d.s}); toast(d.s === "done" ? "Marked done" : d.s === "seen" ? "Marked seen" : "Reopened", "ok"); return loadFeedback(); }
     if (a === "filter") { S.filter = d.k; return draw(); }

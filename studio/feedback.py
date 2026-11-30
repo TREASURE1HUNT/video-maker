@@ -1,5 +1,9 @@
 """Bug reports, feature ideas and other messages from users, read by admins in the admin dashboard."""
 import io
+import json
+import os
+import tempfile
+from pathlib import Path
 import re
 import time
 import httpx
@@ -59,13 +63,65 @@ def photo_path(fid):
     return config.DATA_DIR / "feedback-photos" / f"{int(fid)}.jpg"
 
 
+def _telegram_path():
+    return config.DATA_DIR / "feedback-telegram.json"
+
+
+def _telegram_settings():
+    try:
+        local = json.loads(_telegram_path().read_text(encoding="utf-8"))
+        if isinstance(local, dict) and local.get("token") and local.get("chat"):
+            return str(local["token"]), str(local["chat"])
+    except (OSError, ValueError):
+        pass
+    return (config.env("CLIP_MAKER_FEEDBACK_BOT_TOKEN", "").strip(),
+            config.env("CLIP_MAKER_FEEDBACK_CHAT_ID", "").strip())
+
+
+def _valid_telegram(token, chat):
+    return bool(re.fullmatch(r"\d{5,}:[\w-]{20,}", token) and re.fullmatch(r"-?\d{1,24}", chat))
+
+
+def telegram_status():
+    return {"configured": _valid_telegram(*_telegram_settings())}
+
+
+def setup_telegram(token, chat):
+    token = token.strip() or _telegram_settings()[0]
+    chat = chat.strip()
+    if not _valid_telegram(token, chat):
+        raise Refused("Укажите токен бота и числовой ID личного чата.")
+    try:
+        response = httpx.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                              json={"chat_id": chat, "text": "Clip Maker: проверка доставки жалоб."},
+                              timeout=8, follow_redirects=False)
+        ok = response.is_success and response.json().get("ok") is True
+    except (httpx.HTTPError, ValueError, AttributeError):
+        ok = False
+    if not ok:
+        raise Refused("Telegram не доставил тест. Откройте чат с ботом, нажмите «Старт» и проверьте токен и ID чата.")
+    path = _telegram_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as fp:
+            tmp = Path(fp.name)
+            json.dump({"token": token, "chat": chat}, fp)
+        os.replace(tmp, path)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+    return {"configured": True}
+
+
 def forward_telegram(fid: int, kind: str, message: str, photo=None) -> str:
     """Forward the submitted description only; never send internal context or user details."""
-    token = config.env("CLIP_MAKER_FEEDBACK_BOT_TOKEN", "").strip()
-    chat = config.env("CLIP_MAKER_FEEDBACK_CHAT_ID", "").strip()
+    token, chat = _telegram_settings()
     if not token or not chat:
         return "not_configured"
-    if not re.fullmatch(r"\d{5,}:[\w-]{20,}", token) or not re.fullmatch(r"-?\d+|@[A-Za-z0-9_]{5,}", chat):
+    if not _valid_telegram(token, chat) and not (
+        re.fullmatch(r"\d{5,}:[\w-]{20,}", token) and re.fullmatch(r"@[A-Za-z0-9_]{5,}", chat)
+    ):
         return "failed"
     text = re.sub(r"\b(?:\d{5,}:[\w-]{20,}|dahl_[\w-]{12,}|sk-[\w-]{12,})\b", "[скрыто]", message)
     try:

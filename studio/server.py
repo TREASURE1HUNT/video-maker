@@ -1318,7 +1318,20 @@ def admin_feedback_photo(request: Request, fid: int):
 def admin_feedback(request: Request, status: str = ""):
     from . import feedback
     _admin(request)
-    return feedback.listing(status)
+    return {**feedback.listing(status), "telegram": feedback.telegram_status()}
+
+
+@app.post("/api/admin/feedback/telegram")
+def admin_feedback_telegram(request: Request, body: dict = Body(...)):
+    from . import feedback
+    user = _admin(request)
+    try:
+        auth.throttle("feedback-telegram:" + user.id, 6, 60)
+        return feedback.setup_telegram(str(body.get("token") or ""), str(body.get("chat") or ""))
+    except auth.AuthError:
+        raise HTTPException(429, "Слишком много проверок. Попробуйте через минуту.")
+    except feedback.Refused as e:
+        raise HTTPException(400, str(e))
 
 
 @app.post("/api/admin/feedback/{fid}")
