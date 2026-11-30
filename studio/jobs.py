@@ -1026,6 +1026,40 @@ def _run_job(job):
     creators.log(job["creator"], f"Video finished with {len(clips)} clips in {round(time.time() - t0)}s: {job['title']}")
 
 
+AUTO_RESUME_DELAYS = (30, 90)
+
+
+def _schedule_auto_resume(job):
+    due = job.get("auto_resume_at")
+    if not due:
+        return
+
+    def resume():
+        with _lock:
+            if _jobs.get(job["id"]) is not job or job.get("status") != "error" or job.get("auto_resume_at") != due:
+                return
+            job.pop("auto_resume_at", None)
+            job.update(status="queued", stage="Продолжаем нарезку", error=None, resume=True,
+                       retry_without_posting=True)
+        enqueue(job)
+
+    timer = threading.Timer(max(0, due - time.time()), resume)
+    timer.daemon = True
+    timer.start()
+
+
+def _auto_resume_after_error(job):
+    attempts = int(job.get("auto_resume_attempts") or 0)
+    if (job.get("kind") != "video" or attempts >= len(AUTO_RESUME_DELAYS)
+            or not job.get("done_blocks") or not any(c.get("status") == "done" for c in job["clips"])
+            or not (Path(job["dir"]) / "words.json").is_file()):
+        return
+    delay = AUTO_RESUME_DELAYS[attempts]
+    _set(job, auto_resume_attempts=attempts + 1, auto_resume_at=time.time() + delay,
+         stage=f"Продолжим нарезку автоматически через {delay} сек.")
+    _schedule_auto_resume(job)
+
+
 def _worker(quick_only=False):
     while True:
         kind, a, cid = _q.get(quick_only)
@@ -1063,6 +1097,7 @@ def _worker(quick_only=False):
                         c.update(status="error", error="The video stopped before this clip was made.")
                 _set(job, status="error", error=safe.friendly(e), stage="Stopped")
                 creators.log(job["creator"], f"Video failed: {safe.friendly(e)[:200]}")
+                _auto_resume_after_error(job)
         finally:
             ctx._uid.reset(token)
             if kind == "job":
@@ -1075,6 +1110,8 @@ def _pick_up_after_restart():
     for j in waiting:
         _q.put(("job", j["id"], None), user=j["user"])
     for j in all_jobs():
+        if j.get("status") == "error" and j.get("auto_resume_at"):
+            _schedule_auto_resume(j)
         for cid in j.pop("remake", []):
             _q.put(("clip", j["id"], cid))
         if j.get("status") == "done":

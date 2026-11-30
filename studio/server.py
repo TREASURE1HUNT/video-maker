@@ -808,8 +808,12 @@ def retry_video(jid: str):
             raise HTTPException(422, "Исходный файл больше не найден. Загрузите видео заново.")
         _quota()
         _job_slots()
-        job.update(resume=resume, status="queued", stage="В очереди на повтор", progress=0.0, error=None,
-                   retry_without_posting=True)
+        with jobs._lock:
+            if job.get("status") != "error":
+                raise HTTPException(409, "Нарезка уже снова в очереди.")
+            job.pop("auto_resume_at", None)
+            job.update(resume=resume, status="queued", stage="В очереди на повтор", progress=0.0, error=None,
+                       retry_without_posting=True)
         jobs.enqueue(job)
         return jobs.public(job)
 
