@@ -47,7 +47,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Run Start-video-maker.cmd once to set up the local checkout.' }
     $origin = & $git.Source -C $checkout remote get-url origin
     if ($LASTEXITCODE -ne 0 -or $origin -cne $remote) { throw 'Unexpected GitHub remote.' }
-    $dirty = & $git.Source -C $checkout status --porcelain
+    $dirty = & $git.Source -C $checkout status --porcelain --untracked-files=no
     if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Local code changes detected; update skipped.' }
     Write-Host "Connecting to GitHub to check for updates..."
     & $git.Source -C $checkout -c credential.interactive=never -c http.lowSpeedLimit=1 -c http.lowSpeedTime=15 fetch --quiet --no-tags origin main
@@ -70,6 +70,7 @@ try {
     if ($env:VM_UPDATE_MODE -eq '--check') { Write-Host 'Update or restart needed to activate the current version.'; exit 0 }
     $storageBefore = $null
     $listeners = @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)
+    if ($inApp -and !$listeners.Count) { throw "The application server disappeared before update." }
     if ($listeners.Count) {
         $ids = @($listeners.OwningProcess | Select-Object -Unique)
         if ($ids.Count -ne 1) { throw 'Port 8765 has multiple listeners. Update skipped.' }
@@ -114,6 +115,14 @@ try {
         if ($payload.Count -ne 2) { throw 'Invalid launcher received from GitHub.' }
         [void][scriptblock]::Create($payload[1])
         Copy-Item -LiteralPath $newLauncher -Destination $launcher -Force
+    }
+    $newUpdater = Join-Path $checkout 'Update-video-maker.cmd'
+    $installedUpdater = Join-Path $root 'Update-video-maker.cmd'
+    if ($newUpdater -ne $installedUpdater -and (Test-Path -LiteralPath $newUpdater -PathType Leaf)) {
+        $parts = ([IO.File]::ReadAllText($newUpdater) -split '(?m)^:PAYLOAD\r?$',2)
+        if ($parts.Count -ne 2) { throw 'Invalid updater received from GitHub.' }
+        [void][scriptblock]::Create($parts[1])
+        Copy-Item -LiteralPath $newUpdater -Destination $installedUpdater -Force
     }
     $env:PEAKCUT_PORT = '8765'
     $env:VM_SKIP_UPDATE_FETCH = "1"
