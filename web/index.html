@@ -138,8 +138,10 @@ main{background:var(--bg);margin:8px 8px 8px 0;border-radius:var(--r-lg);height:
 /* live stream panel */
 .stream{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(250px,1fr);gap:14px;background:#1E1612;border-radius:16px;padding:12px;margin-bottom:22px;color:#EFE5DE;animation:rise .3s ease both}
 .stream .player{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:#000}
+.stream video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .stream iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .noembed{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:20px;text-align:center;background:#120D0A;color:#EFE5DE}
+.noembed[hidden]{display:none}
 .noembed .logo{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;margin-bottom:4px}
 .noembed .logo svg{width:22px;height:22px}
 .noembed b{font-size:15px;color:#fff}
@@ -1386,6 +1388,37 @@ const since = (ts) => {
   const m = Math.max(0, Math.round((Date.now() / 1e3 - ts) / 60));
   return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
 };
+function playBufferedPreview(player, id) {
+  const v = player.querySelector("video");
+  const hint = player.querySelector(".noembed");
+  let previous = "", assigned = "";
+  const tick = async () => {
+    if (!v.isConnected) { if (assigned) URL.revokeObjectURL(assigned); return; }
+    if (document.hidden) { setTimeout(tick, 1500); return; }
+    try {
+      const r = await fetch(`/api/live/${encodeURIComponent(id)}/preview.mp4?previous=${encodeURIComponent(previous)}`);
+      if (r.status === 200) {
+        const blob = await r.blob();
+        if (!v.isConnected) { if (assigned) URL.revokeObjectURL(assigned); return; }
+        const old = assigned;
+        assigned = URL.createObjectURL(blob);
+        previous = r.headers.get("X-Preview-Segment") || "";
+        v.src = assigned;
+        if (old) URL.revokeObjectURL(old);
+        hint.hidden = true;
+        v.play().catch(() => {});
+        return;
+      }
+    } catch {}
+    setTimeout(tick, 1500);
+  };
+  v.addEventListener("ended", tick);
+  v.addEventListener("error", () => { previous = ""; setTimeout(tick, 2000); });
+  new MutationObserver((_, observer) => {
+    if (!v.isConnected) { observer.disconnect(); if (assigned) URL.revokeObjectURL(assigned); }
+  }).observe(document.body, {childList:true,subtree:true});
+  tick();
+}
 function drawStream() {
   const box = $("#stream");
   if (!box) return;
@@ -1399,11 +1432,18 @@ function drawStream() {
   S.spick = S.spick || {};
   const [k, p] = on.find(([x]) => x === S.spick[c.id]) || on[0];
   if (!box.querySelector(".stream")) box.innerHTML = `<div class="stream"><div class="player"></div><div class="sinfo"></div></div>`;
-  const pl = box.querySelector(".player"), src = playerSrc(k, p.embed);
+  const pl = box.querySelector(".player");
+  const ipHost = /^[\d.]+$|^\[/.test(location.hostname);
+  const preview = k === "twitch" && ipHost && c.live_job;
+  const src = preview ? "buffer:" + c.live_job : playerSrc(k, p.embed);
   if (pl.dataset.src !== src) {
     pl.dataset.src = src;
-    const ipHost = /^[\d.]+$|^\[/.test(location.hostname);
-    pl.innerHTML = k === "twitch" && ipHost ? `<div class="noembed">${platLogo(k)}<b>Twitch only plays inside sites with a web address</b><span>It will play here once clip maker is on its domain, or open clip maker at localhost instead of ${esc(location.hostname)}.</span><a class="btn sm" href="${esc(p.channel)}" target="_blank" rel="noopener">Watch on Twitch ${ic("upright")}</a></div>` : src ? `<iframe src="${src}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="${PLAT[k].name} live stream"></iframe>` : "";
+    pl.innerHTML = preview
+      ? `<video muted autoplay playsinline controls aria-label="Предпросмотр записи"></video><div class="noembed" role="status"><b>Готовим предпросмотр</b><span>Первые секунды появятся после заполнения буфера.</span></div>`
+      : k === "twitch" && ipHost
+        ? `<div class="noembed">${platLogo(k)}<b>Предпросмотр появится после начала записи</b><a class="btn sm" href="${esc(p.channel)}" target="_blank" rel="noopener">Смотреть на Twitch ${ic("upright")}</a></div>`
+        : src ? `<iframe src="${src}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="${PLAT[k].name} live stream"></iframe>` : "";
+    if (preview) playBufferedPreview(pl, c.live_job);
   }
   const stats = [
     p.viewers != null ? [fmtK(p.viewers), "watching"] : null,

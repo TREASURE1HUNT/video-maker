@@ -1503,6 +1503,19 @@ def start_live_link(body: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
+@app.get("/api/live/{jid}/preview.mp4")
+def live_preview(jid: str, previous: str = ""):
+    s = live.mine(jid)
+    if not s or s.finished:
+        raise HTTPException(404, "Запись завершена.")
+    name, data = s.preview(previous[:60])
+    headers = {"Cache-Control": "private, no-store"}
+    if not data:
+        return Response(status_code=204, headers=headers)
+    headers["X-Preview-Segment"] = name
+    return Response(data, media_type="video/mp4", headers=headers)
+
+
 @app.post("/api/live/{jid}/stop")
 def stop_live(jid: str):
     s = live.mine(jid)

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import alerts, auth, brain, config, creators, ctx, games, hashtags, jobs, load, media, transcribe, usage
+from . import alerts, auth, brain, config, creators, ctx, games, hashtags, jobs, load, media, quality, transcribe, usage
 
 # ":username!user@host PRIVMSG #channel :the message"
 _NICK = re.compile(r"(?m)^:([A-Za-z0-9_]{2,25})!")
@@ -138,6 +138,9 @@ class Session:
         self.db = []                  # loudness per second
         self.words = []
         self.t_done = 0.0             # transcript is complete up to this second
+        self._break_cache = {}
+        self._preview_lock = threading.Lock()
+        self._preview = (None, None)
         self.segments = []            # (path, start, end) on the session clock
         self.seg_clock = 0.0
         self.part_base = {}           # part -> the stream second that part's own list starts at
@@ -355,7 +358,9 @@ class Session:
                 self.csv_seen[i] = len(rows)
             keep_from = self.seg_clock - self.settings["buffer_min"] * 60
             while self.segments and self.segments[0][2] < keep_from:
-                self.segments.pop(0)[0].unlink(missing_ok=True)
+                old = self.segments.pop(0)[0]
+                self._break_cache.pop(old, None)
+                old.unlink(missing_ok=True)
             if time.time() - self.swept > 60:
                 # A recording that is stopped in the middle of a piece leaves that piece behind with no line
                 # in ffmpeg's list: no clip is ever cut from it, and it would sit in the buffer for ever. Every
@@ -524,18 +529,60 @@ class Session:
             groups[-1].append(segment)
         return groups
 
+    def preview(self, previous=""):
+        """One completed segment from this private recording; no external player or login required."""
+        with self.lock:
+            latest = self.segments[-1] if self.segments else None
+        if not latest:
+            return "", None
+        path = latest[0]
+        if previous == path.name:
+            return path.name, None
+        with self._preview_lock:
+            name, data = self._preview
+            if name != path.name:
+                try:
+                    out = subprocess.run(
+                        ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0", "-map", "0:a:0?",
+                         "-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+frag_keyframe+empty_moov+default_base_moof",
+                         "-f", "mp4", "pipe:1"], capture_output=True, timeout=8, creationflags=media.NO_WINDOW)
+                except (OSError, subprocess.TimeoutExpired):
+                    return "", None
+                if out.returncode or not out.stdout:
+                    return "", None
+                self._preview = (path.name, out.stdout)
+            return self._preview
+
+    def _without_ads(self, segments, start, end):
+        url = self.job.get("source", {}).get("url", "")
+        if not url or creators.platform_key(url) != "twitch":
+            return [(start, end)]
+        spans = [(start, end)]
+        for path, a, b in segments:
+            if a >= end or b <= start:
+                continue
+            if path not in self._break_cache:
+                self._break_cache[path] = quality.twitch_break_ranges(path, duration=b-a)
+            for x, y in self._break_cache[path]:
+                lo, hi = a + x, a + y
+                spans = [(i, j) for i, j in spans if j <= lo or i >= hi] + [
+                    z for i, j in spans if j > lo and i < hi
+                    for z in ((i, min(j, lo)), (max(i, hi), j)) if z[1] > z[0]]
+        return sorted(spans)
+
     def _local_clip(self, ws, now, *, explicit=False):
         st = self.settings
         ws = max(ws, now - 100)
         groups = self._continuous_segments()
-        intervals = [(max(ws, g[0][1]), min(now, g[-1][2])) for g in groups]
+        intervals = [pair for g in groups if g[-1][2] > ws and g[0][1] < now
+                     for pair in self._without_ads(g, max(ws, g[0][1]), min(now, g[-1][2]))]
         usable = [(a, b) for a, b in intervals if b - a >= st["min_len"]]
         if not usable:
             return
         ws, now = usable[-1]
         if now - ws < st["min_len"]:
             return
-        usable_clips = [c for c in self.job["clips"] if c.get("status") != "error"]
+        usable_clips = [c for c in self.job["clips"] if c.get("status") not in ("error", "skipped")]
         recent = [c for c in usable_clips if time.time() - c.get("made_at", 0) < 3600]
         if len(recent) >= st["live_per_hour"]:
             return
@@ -768,6 +815,16 @@ class Session:
                                               "before the end of it.")
             jobs.save(self.job)
             return
+        url = self.job["source"].get("url", "")
+        if url and creators.platform_key(url) == "twitch":
+            local_start = max(0, span[0] - src_offset)
+            if quality.twitch_break_ranges(src, local_start, span[1] - span[0]):
+                clip.update(status="skipped", reason="Рекламная заставка Twitch")
+                jobs.save(self.job)
+                src.unlink(missing_ok=True)
+                src.with_suffix(".wav").unlink(missing_ok=True)
+                self._verdict({"t": round(span[0])}, "Рекламная заставка Twitch пропущена")
+                return
         clip.update(src=str(src), src_offset=src_offset, src_end=src_end)
         clip["start"], clip["end"] = span
         jobs.render_one(self.job, clip, list(self.words))

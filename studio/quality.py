@@ -21,6 +21,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import numpy as np
+
 from . import config
 
 _FFMPEG = "ffmpeg"
@@ -96,3 +98,40 @@ def static_overlap(start: float, end: float, ranges: list[tuple[float, float]]) 
         if hi > lo:
             total += hi - lo
     return total
+
+
+def twitch_break_ranges(path: str | Path, start=0.0, duration=8.0) -> list[tuple[float, float]]:
+    """Recognize Twitch's animated blue/purple slate using its centered white logo.
+    Require consecutive matches; ordinary dark/static gameplay is not an ad.
+    """
+    if duration < 2:
+        return []
+    try:
+        proc = subprocess.run(
+            [_FFMPEG, "-nostdin", "-v", "error", "-ss", str(max(0.0, start)), "-i", str(path),
+             "-t", str(duration), "-an", "-vf", "fps=1,scale=160:90,format=rgb24", "-f", "rawvideo", "-"],
+            capture_output=True, timeout=20,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    size = 160 * 90 * 3
+    n = len(proc.stdout) // size
+    if n < 2:
+        return []
+    frames = np.frombuffer(proc.stdout[:n * size], np.uint8).reshape(n, 90, 160, 3).astype(np.int16)
+    r, g, b = frames.transpose(3, 0, 1, 2)
+    blue = ((b > g + 12) & (b > r + 12) & (b > 55)).mean(axis=(1, 2))
+    white = (frames.min(axis=3) > 160) & (np.ptp(frames, axis=3) < 33)
+    logo = white[:, 10:19, 68:92].mean(axis=(1, 2))
+    on_slate = (blue > .90) & (logo > .10) & (white.mean(axis=(1, 2)) < .06)
+    out = []
+    first = None
+    for i, hit in enumerate([*on_slate, False]):
+        if hit:
+            if first is None:
+                first = i
+        elif first is not None:
+            if i - first >= 2:
+                out.append((start + first, min(start + duration, start + i)))
+            first = None
+    return out
