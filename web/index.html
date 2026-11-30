@@ -3046,8 +3046,11 @@ function aiHints() {
   $("#ai_key").placeholder = same && k.has_key ? `Saved${k.key_hint ? ", ends in " + k.key_hint : ""}. Paste a new key to replace it` : pv.needs_key ? "Вставьте ключ" : "Не требуется";
   $("#ai_keyhint").innerHTML = pv.key_url ? `${pv.needs_key ? "Get a key at" : "Set it up at"} <a href="${esc(pv.key_url)}" target="_blank" rel="noopener">${esc(pv.key_url.replace("https://", ""))}</a>. The key stays on this server and is never shown again.` : "Ключ хранится на этом сервере и после сохранения скрывается.";
   $("#ai_model").placeholder = pv.example ? "For example " + pv.example : "Точный идентификатор модели в сервисе";
-  $("#ai_base").placeholder = pv.address || "http://127.0.0.1:1234/v1";
-  $("#ai_basewrap").hidden = pv.id === "dahl" || (pv.id !== "custom" && !(same && k.base_url));
+  const cf = pv.id === "cloudflare";
+  $("#ai_base").placeholder = cf ? "Account ID или ссылка из панели Cloudflare" : pv.address || "http://127.0.0.1:1234/v1";
+  $("#ai_base_label").textContent = cf ? "Cloudflare Account ID" : "Адрес";
+  $("#ai_base_hint").textContent = cf ? "Вставьте Account ID или ссылку из dash.cloudflare.com — адрес API подставится сам." : "Базовый URL API поставщика, обычно оканчивается на /v1.";
+  $("#ai_basewrap").hidden = pv.id === "dahl" || (pv.id !== "custom" && pv.id !== "cloudflare" && !(same && k.base_url));
 }
 async function drawSettings() {
   const box = $("#sform");
@@ -3064,7 +3067,7 @@ async function drawSettings() {
           <div class="ai-form">
             <label class="f">Сервис ИИ<select id="ai_provider">${k.providers.map((x) => `<option value="${esc(x.id)}" ${x.id === k.provider ? "selected" : ""}>${esc(x.id === "custom" ? "Другой сервис (совместимый с OpenAI)" : x.label)}</option>`).join("")}</select></label>
             <label class="f">Ключ<input id="ai_key" type="password" autocomplete="off" spellcheck="false"><span class="hint" id="ai_keyhint"></span></label>
-            <label class="f" id="ai_basewrap">Адрес<input id="ai_base" value="${esc(k.base_url || "")}" spellcheck="false"><span class="hint">Укажите базовый URL API поставщика, обычно оканчивается на /v1.</span></label>
+            <label class="f" id="ai_basewrap"><span id="ai_base_label">Адрес</span><input id="ai_base" value="${esc(k.base_url || "")}" spellcheck="false"><span class="hint" id="ai_base_hint">Укажите базовый URL API поставщика, обычно оканчивается на /v1.</span></label>
             <label class="f">Модель<span class="with"><input id="ai_model" list="ai_models" value="${esc(k.models.join(", "))}" spellcheck="false"><button class="btn" type="button" data-act="aimodels">Найти модели</button></span>
               <datalist id="ai_models"></datalist><span class="hint">Для Dahl: вставьте API-ключ, нажмите «Найти модели» и выберите модель. Через запятую можно указать запасную.</span></label>
           </div>

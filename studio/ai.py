@@ -24,6 +24,7 @@ from . import config
 # name -> (label shown on the pages, address, how it is spoken to, where to get a key, an example model id)
 DAHL_BASE = "https://inference.dahl.global/v1"
 PROVIDERS = {
+    "cloudflare": ("Cloudflare Workers AI", "", "openai", "https://dash.cloudflare.com/", "@cf/openai/gpt-oss-20b"),
     "dahl": ("Dahl", DAHL_BASE, "openai", "https://inference.dahl.global/", ""),
     "gemini": ("Gemini", "https://generativelanguage.googleapis.com/v1beta/models", "gemini", "https://aistudio.google.com/apikey", "gemini-2.5-flash"),
     "openai": ("OpenAI", "https://api.openai.com/v1", "openai", "https://platform.openai.com/api-keys", "gpt-4o-mini"),
@@ -134,6 +135,18 @@ def public() -> dict:
                           for k, v in PROVIDERS.items()]}
 
 
+def _cloudflare_base(value):
+    value = str(value or "").strip().rstrip("/")
+    m = re.fullmatch(r"([0-9a-f]{32})", value, re.I)
+    if not m:
+        m = re.fullmatch(r"https://dash\.cloudflare\.com/([0-9a-f]{32})(?:/[^\s]*)?", value, re.I)
+    if not m:
+        m = re.fullmatch(r"https://api\.cloudflare\.com/client/v4/accounts/([0-9a-f]{32})/ai/v1", value, re.I)
+    if not m:
+        raise ValueError("Укажите Cloudflare Account ID или ссылку из панели dash.cloudflare.com.")
+    return f"https://api.cloudflare.com/client/v4/accounts/{m.group(1).lower()}/ai/v1"
+
+
 def save(provider_id: str, model_ids, address: str = "", new_key=None) -> dict:
     """Save the choice made in the dashboard. `new_key` None keeps the key that is already there (the page never
     has it to send back); an empty string removes it."""
@@ -148,6 +161,8 @@ def save(provider_id: str, model_ids, address: str = "", new_key=None) -> dict:
     if any(not re.fullmatch(r"[\w.\-:/@]+", m) for m in ms):
         raise ValueError("A model id has letters, digits and . - : / only.")
     address = str(address or "").strip().rstrip("/")[:300]
+    if p == "cloudflare":
+        address = _cloudflare_base(address)
     if p == "dahl":
         address = DAHL_BASE
     if address and not re.fullmatch(r"https?://[^\s]+", address):
@@ -179,6 +194,18 @@ def list_models(provider_id=None, address=None, with_key=None) -> list:
         raise ValueError("Choose one of the AI services in the list.")
     k = str(with_key or "").strip() or (c["key"] if c["provider"] == p else "")
     base = str(address or "").strip().rstrip("/") or (c["base_url"] if c["provider"] == p else "") or PROVIDERS[p][1]
+    if p == "cloudflare":
+        base = _cloudflare_base(base)
+        response = httpx.get(base.removesuffix("/v1") + "/models/search",
+                             params={"task":"Text Generation","per_page":100},
+                             headers={"Authorization":f"Bearer {k}"}, timeout=20, follow_redirects=False)
+        if response.status_code in (401, 403):
+            raise ValueError("Cloudflare отклонил токен или доступ к аккаунту. Проверьте Account ID и разрешения Workers AI.")
+        response.raise_for_status()
+        data = response.json()
+        if data.get("success") is not True:
+            raise ValueError("Cloudflare не вернул список моделей.")
+        return sorted({m["name"] for m in data.get("result", []) if isinstance(m, dict) and isinstance(m.get("name"), str)})
     if p == "dahl":
         base = DAHL_BASE
     if not base:
