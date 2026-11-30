@@ -137,6 +137,7 @@ main{background:var(--bg);margin:8px 8px 8px 0;border-radius:var(--r-lg);height:
 .btn .rdot.on{background:#E5323F;animation:pulse 1.3s infinite}
 /* live stream panel */
 .stream{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(250px,1fr);gap:14px;background:#1E1612;border-radius:16px;padding:12px;margin-bottom:22px;color:#EFE5DE;animation:rise .3s ease both}
+.job-actions{display:flex;justify-content:flex-end;margin:0 0 16px}.bulkpost-list{display:grid;gap:6px;max-height:200px;overflow:auto;padding:2px 4px}.bulkpost-list .ck{min-width:0;overflow-wrap:anywhere}.ready-heading{margin:16px 0 10px}
 .stream .player{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:#000}
 .stream video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .stream iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
@@ -944,6 +945,7 @@ html,body{overflow-x:clip}
   </main>
 </div>
 <dialog id="clipdlg"></dialog>
+<dialog id="bulkpostdlg" aria-labelledby="bulkposttitle"></dialog>
 <dialog id="formdlg"></dialog>
 <input type="file" id="file" accept="video/*" multiple hidden>
 <div id="toasts" role="status" aria-live="polite"></div>
@@ -2666,9 +2668,9 @@ function clipHtml(j, c) {
         ${busyClip ? "" : `<label class="selck" title="Select this clip"><input type="checkbox" data-sel="${key}" ${sel().has(key) ? "checked" : ""} aria-label="Select this clip"></label>`}
         ${c.status === "done" && !c.media_removed ? `<a class="btn sm icon ghost" href="${m}${esc(c.file)}?download=1" title="Скачать" aria-label="Скачать">${ic("down")}</a>` : ""}
         <button class="btn sm icon ghost" data-act="copy" ${a} title="Копировать текст публикации" aria-label="Копировать текст публикации">${ic("copy")}</button>
-        ${busyClip ? "" : `<button class="btn sm icon ghost" data-act="delclip" ${a} title="Delete this clip" aria-label="Delete this clip">${ic("trash")}</button>`}
+        ${busyClip ? "" : `<button class="btn sm icon ghost" data-act="delclip" ${a} title="Удалить клип" aria-label="Удалить клип">${ic("trash")}</button>`}
         <span class="grow"></span>
-        ${c.status === "done" && !c.media_removed ? `<button class="btn sm" data-act="openclip" ${a}>${ic("send")}Post</button>` : ""}
+        ${c.status === "done" && !c.media_removed ? `<button class="btn sm" data-act="openclip" ${a}>${ic("send")}Опубликовать</button>` : ""}
       </div>
     </div></article>`;
 }
@@ -2682,7 +2684,8 @@ function everyPick(cid, v) {
     <button type="button" class="evbtn pick-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="How often the AI checks"><span class="pv">${cur[1]}</span>${ic("caret").replace("<svg", '<svg class="car"')}</button>
     <div class="pick-menu" role="listbox">${EVERY.map(([k, l, h]) => `<button type="button" class="pick-opt" role="option" data-v="${k}" aria-selected="${k === cur[0]}"><span class="pl">${l}</span>${h ? `<small class="ph">${h}</small>` : ""}${ic("check").replace("<svg", '<svg class="tick"')}</button>`).join("")}</div></div>`;
 }
-function liveHtml(j) {
+function liveHtml(j, hideReady = false) {
+  const shownClips = hideReady ? j.clips.filter(c => c.status !== "done") : j.clips;
   var _a, _b, _c, _d;
   const L = j.live || { elapsed: 0, lines: [], level: [], chat: null, checks: 0, buffer_sec: 0, pending_clips: 0 };
   return `<div class="livecard">
@@ -2701,11 +2704,12 @@ function liveHtml(j) {
       <div class="meter"><h4>Последние решения ИИ</h4><div class="said" style="justify-content:flex-start;color:var(--text)">${(L.verdicts || []).length ? L.verdicts.slice(0, 4).map((v) => `<div>${fmt(v.t)} · ${v.transcript != null ? "words " + v.transcript : ""}${v.reaction != null ? " · reaction " + v.reaction : ""} · <span class="sub">${esc(v.result)}</span></div>`).join("") : "<div class='sub'>Скоро первая проверка…</div>"}</div></div>
       <div class="meter"><h4>Последние реплики</h4><div class="said">${L.lines.length ? L.lines.map((t) => `<div>${esc(t)}</div>`).join("") : "<div>Прослушивание…</div>"}</div></div>
     </div>${j.error ? `<div class="err">${esc(j.error)}</div>` : ""}</div>
-    ${j.clips.length ? `<div class="grid" style="margin-bottom:28px">${[...j.clips].reverse().map((c) => clipHtml(j, c)).join("")}</div>` : ""}`;
+    ${shownClips.length ? `<div class="grid" style="margin-bottom:28px">${[...shownClips].reverse().map((c) => clipHtml(j, c)).join("")}</div>` : ""}`;
 }
-function jobHtml(j) {
+function jobHtml(j, hideReady = false) {
+  const shownClips = hideReady ? j.clips.filter(c => c.status !== "done") : j.clips;
   var _a, _b, _c;
-  if (j.status === "live") return liveHtml(j);
+  if (j.status === "live") return liveHtml(j, hideReady);
   const busy = j.status === "queued" || j.status === "running";
   const retryRecording = j.kind === "live" && !busy && j.error && j.source.url;
   const liveRequired = j.source.url && (j.live_required || /this link is a live stream/i.test(j.error || ""));
@@ -2729,7 +2733,7 @@ function jobHtml(j) {
     ${j.status === "error" && j.auto_resume_at ? `<p class="sub">${esc(j.stage)} Готовые клипы останутся на месте.</p>` : ""}
     ${(retryRecording || j.kind === "video" && j.status === "error" && (!j.clips.some(c => c.status === "done") || j.done_blocks > 0)) ? `<div class="row"><button class="btn sm" type="button" data-act="${retryRecording || liveRequired ? "retrylive" : "retryjob"}" data-j="${esc(j.id)}">${retryRecording ? "Повторить запись" : liveRequired ? "Нарезать эфир" : j.clips.some(c => c.status === "done") ? "Продолжить нарезку" : "Повторить нарезку"}</button></div>` : ""}
     ${j.error ? `<div class="err">${esc(liveRequired ? "Это прямой эфир. Начните запись, чтобы нарезать клипы во время трансляции." : ruNotice(j.error))}${/Нет связи с сервисом ИИ/i.test(j.error) ? ` <a class="lnk" href="/app/settings/ai">Настройки ИИ</a>` : ""}<button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source.name || "") + " | " + j.error)}">Пожаловаться</button></div>` : ""}${((_c = j.ai) == null ? void 0 : _c.note) ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}
-    ${j.clips.length ? `<div class="grid">${j.clips.map((c) => clipHtml(j, c)).join("")}</div>` : ""}`;
+    ${shownClips.length ? `<div class="grid">${shownClips.map((c) => clipHtml(j, c)).join("")}</div>` : ""}`;
 }
 const sel = () => S.sel = S.sel || /* @__PURE__ */ new Set();
 function selParts() {
@@ -2774,6 +2778,7 @@ function drawSelBar() {
   put(bar, `<b>${n} selected</b>
     <button class="btn sm" data-act="selall">Выбрать всё</button>
     <button class="btn sm primary" data-act="seldl" ${dl ? "" : "disabled"}>${ic("down")}Скачать${dl ? ` ${dl} clip${dl === 1 ? "" : "s"}` : ""}</button>
+    ${dl ? `<button class="btn sm" data-act="postselected">${ic("send")}Опубликовать выбранные</button>` : ""}
     <button class="btn sm danger" data-act="seldel">${ic("trash")}Удалить</button>
     <button class="btn sm" data-act="selclear">Отмена</button>`);
 }
@@ -2804,38 +2809,121 @@ function askTyped(title, text, mustType, okLabel) {
     i.focus();
   });
 }
+const processingJob = j => ["live", "queued", "running"].includes(j.status) || Boolean(j.auto_resume_at);
+function visibleJobs() {
+  const cid = creatorId();
+  return cid ? S.jobs.filter(j => j.creator === cid) : S.jobs;
+}
+function readyPairs(list = visibleJobs()) {
+  return list.flatMap(j => j.clips.filter(c => c.status === "done" && !c.media_removed && c.file).map(c => ({j, c})));
+}
+function alreadySent(clip, acc) {
+  const unique = S.accounts.filter(a => a.name === acc.name && a.platform === acc.platform).length === 1;
+  return Object.values(clip.posts || {}).some(p =>
+    (p.account ? p.account === acc.id : unique && p.account_name === acc.name && p.platform === acc.platform)
+    && ["posted", "scheduled", "posting", "uploading"].includes(p.status));
+}
+function openBulkPost(selected = false) {
+  const pairs = readyPairs().filter(({j,c}) => !selected || sel().has(`j:${j.id}`) || sel().has(`c:${j.id}:${c.id}`));
+  if (!pairs.length) return toast("Готовых локальных клипов нет.", "bad");
+  if (!S.accounts.length) return toast("Сначала подключите аккаунт для публикации в настройках.", "bad");
+  const d = $("#bulkpostdlg");
+  d.innerHTML = `<form method="dialog" class="dlg"><h2 id="bulkposttitle">Опубликовать ${selected ? "выбранные клипы" : "все клипы"}</h2>
+    <p class="help">Снимите галочки с ненужных клипов. Публикации, которые уже отправлены или стоят в очереди, не повторяются.</p>
+    <div class="row"><b>Клипы</b><button class="btn sm" type="button" data-act="bulkclipcheck" data-on="yes">Выбрать все</button><button class="btn sm" type="button" data-act="bulkclipcheck">Снять выбор</button></div>
+    <div class="bulkpost-list">${pairs.map(({j,c}) => `<label class="ck"><input type="checkbox" checked data-bulkclip data-j="${esc(j.id)}" data-c="${esc(c.id)}"> ${esc(c.title || c.hook || j.title || "Клип")}</label>`).join("")}</div>
+    <b>Аккаунты</b><div class="row">${S.accounts.map(a => `<label class="ck"><input type="checkbox" data-pacc value="${esc(a.id)}"> ${esc(a.label || a.platform)} · ${esc(a.name)}</label>`).join("")}</div>
+    <div data-tt-options></div>
+    <label class="f">Режим<select id="bulkpostmode"><option value="queue">В очередь по расписанию</option><option value="now">Опубликовать сейчас</option></select></label>
+    <p class="sub" role="status" data-bulk-status></p>
+    <div class="dlg-foot"><button class="btn" value="cancel" formnovalidate>Отмена</button><button type="button" class="btn primary" data-act="bulksend">${ic("send")}Отправить выбранные</button></div>
+  </form>`;
+  d.showModal();
+}
+async function sendBulkPosts(b) {
+  const d = $("#bulkpostdlg"), form = d.querySelector("form");
+  const status = form.querySelector("[data-bulk-status]");
+  const accs = [...d.querySelectorAll("[data-pacc]:checked")].map(input => S.accounts.find(a => a.id === input.value)).filter(Boolean);
+  const items = [...d.querySelectorAll("[data-bulkclip]:checked")].flatMap(input => {
+    const j = jobOf(input.dataset.j), c = j?.clips.find(c => c.id === input.dataset.c);
+    return c?.status === "done" && !c.media_removed && c.file ? [{j,c, targets:accs.filter(a => !alreadySent(c,a))}] : [];
+  }).filter(item => item.targets.length);
+  if (!accs.length) { status.textContent = "Выберите аккаунты для публикации."; return; }
+  if (!items.length) { status.textContent = "Готовых клипов для выбранных аккаунтов нет."; return; }
+  const tiktok = {};
+  for (const a of accs.filter(a => a.platform === "tiktok" && items.some(x => x.targets.includes(a)))) {
+    const field = [...d.querySelectorAll("[data-tt-options] fieldset")].find(f => f.dataset.aid === a.id);
+    const privacy = field?.querySelector("[data-tt-privacy]")?.value;
+    if (!privacy || !field?.querySelector("[data-tt-consent]")?.checked) {
+      status.textContent = "Для TikTok выберите видимость и подтвердите отправку выбранных клипов.";
+      return;
+    }
+    tiktok[a.id] = {privacy, consent:true};
+    field.querySelectorAll("[data-tt-interaction]").forEach(i => tiktok[a.id][i.dataset.ttInteraction] = i.checked && !i.disabled);
+  }
+  const now = $("#bulkpostmode").value === "now", count = items.reduce((n, x) => n + x.targets.length, 0);
+  if (now && !await ask("Опубликовать сейчас?", `Готовых клипов: ${items.length}. Публикаций на выбранные аккаунты: ${count}.`, "Опубликовать сейчас")) return;
+  if (!d.open) return;
+  const controls = [...form.querySelectorAll("button,input,select")].filter(el => !el.disabled);
+  controls.forEach(el => el.disabled = true);
+  const preventClose = e => e.preventDefault();
+  d.addEventListener("cancel", preventClose);
+  let queued = 0, failed = 0, firstError = "";
+  try {
+    for (const [i,item] of items.entries()) {
+      status.textContent = `Обработано ${i} из ${items.length}…`;
+      try {
+        for (let n = 0; n < item.targets.length; n += 20) {
+          const result = await send("/api/posts",{job:item.j.id,clip:item.c.id,accounts:item.targets.slice(n,n+20).map(a=>a.id),now,tiktok});
+          queued += result.queued;
+        }
+        const input = [...d.querySelectorAll("[data-bulkclip]")].find(el => el.dataset.j===item.j.id && el.dataset.c===item.c.id);
+        if (input) input.checked = false;
+      } catch (e) { failed++; firstError ||= e.message; }
+    }
+    if (failed) status.textContent = `Добавлено публикаций: ${queued}. Ошибок: ${failed}. ${firstError}`;
+    else { d.close(); toast(`Добавлено публикаций: ${queued}.`, "ok"); }
+    await tick();
+  } finally {
+    controls.forEach(el => el.disabled = false);
+    d.removeEventListener("cancel", preventClose);
+  }
+}
 function drawJobs() {
-  var _a;
   const root = $("#jobs");
   if (!root) return;
-  const cid = creatorId();
-  let list = cid ? S.jobs.filter((j) => j.creator === cid) : S.jobs;
+  const all = visibleJobs();
   const liveBox = $("#live");
-  if (liveBox) {
-    const lj = list.find((j) => j.status === "live");
-    if (!liveBox.querySelector(".pick.open")) put(liveBox, lj ? liveHtml(lj) : "");
-    list = list.filter((j) => j.status !== "live");
-  }
-  if (!list.length) {
-    root.querySelectorAll("section").forEach((e) => e.remove());
-    if (!$(".empty", root)) root.innerHTML = `<div class="empty"><img src="/brand/video-maker.png" alt=""><b>${cid ? "У этого автора пока нет клипов" : "Видео пока нет"}</b>${cid ? "Start recording their stream, or paste a link to one of their videos above." : "Вставьте ссылку выше, и clip maker найдёт лучшие моменты и сделает из них клипы."}</div>`;
+  const lj = liveBox ? all.find(j => j.status === "live") : null;
+  if (liveBox && !liveBox.querySelector(".pick.open")) put(liveBox, lj ? liveHtml(lj, true) : "");
+  const list = all.filter(j => j !== lj).sort((a,b) => Number(processingJob(b)) - Number(processingJob(a)));
+  if (!all.length) {
+    root.querySelectorAll("[data-job], [data-job-ui]").forEach(e => e.remove());
+    if (!$(".empty", root)) root.innerHTML = `<div class="empty"><img src="/brand/video-maker.png" alt=""><b>${creatorId() ? "У этого автора пока нет клипов" : "Видео пока нет"}</b>Вставьте ссылку выше, чтобы создать клипы.</div>`;
     return;
   }
-  (_a = $(".empty", root)) == null ? void 0 : _a.remove();
-  const ids = new Set(list.map((j) => j.id));
-  $$("section[data-job]", root).forEach((el) => {
-    if (!ids.has(el.dataset.job)) el.remove();
+  $(".empty", root)?.remove();
+  const ensure = (key, className) => {
+    let el = root.querySelector(`[data-job-ui="${key}"]`);
+    if (!el) { el = document.createElement("div"); el.dataset.jobUi = key; el.className = className; root.append(el); }
+    return el;
+  };
+  const toolbar = ensure("toolbar","job-actions"), ready = readyPairs(all);
+  put(toolbar, ready.length ? `<button class="btn primary" data-act="postall">${ic("send")}Опубликовать все</button>` : "");
+  if (root.firstElementChild !== toolbar) root.prepend(toolbar);
+  const ids = new Set(list.map(j => j.id));
+  $$("section[data-job]", root).forEach(el => { if (!ids.has(el.dataset.job)) el.remove(); });
+  list.forEach((j,i) => {
+    let el = $$( "section[data-job]", root).find(x => x.dataset.job === j.id);
+    if (!el) { el = document.createElement("section"); el.className = "job"; el.dataset.job = j.id; }
+    if (root.children[i+1] !== el) root.insertBefore(el, root.children[i+1] || null);
+    put(el, jobHtml(j, processingJob(j)));
   });
-  list.forEach((j, i) => {
-    let el = $(`section[data-job="${j.id}"]`, root);
-    if (!el) {
-      el = document.createElement("section");
-      el.className = "job";
-      el.dataset.job = j.id;
-    }
-    if (root.children[i] !== el) root.insertBefore(el, root.children[i] || null);
-    put(el, jobHtml(j));
-  });
+  const lower = ensure("ready", "");
+  const ongoing = all.filter(j => processingJob(j) && j.clips.some(c => c.status === "done"));
+  put(lower, ongoing.length ? `<h3 class="ready-heading">Готовые клипы из текущих нарезок</h3>${ongoing.map(j=>
+    `<section class="job"><h4>${esc(j.title || j.source.name)}</h4><div class="grid">${j.clips.filter(c => c.status === "done").map(c => clipHtml(j,c)).join("")}</div></section>`).join("")}` : "");
+  if (root.lastElementChild !== lower) root.append(lower);
 }
 function costHint(every) {
   every = Number(every) || 3;
@@ -3567,10 +3655,11 @@ function drawClipDlg(full) {
       const note = (existing == null ? void 0 : existing.status) === "posted" ? " (уже опубликовано)" : existing ? " (в очереди)" : "";
       return `<label class="ck"><input type="checkbox" data-pacc value="${esc(a.id)}" ${existing ? "disabled" : ""}>${esc(a.label)} · ${esc(a.name)}${note}</label>`;
     }).join("")}</div>
-          <div id="tt-post-options"></div><div class="row"><button class="btn primary" data-act="postnow">${ic("send")}Опубликовать сейчас</button><button class="btn" data-act="postqueue">В очередь</button></div>` : `<p class="help">Аккаунты ещё не подключены. Подключите их в настройках.</p>`}
+          <div id="tt-post-options" data-tt-options></div><div class="row"><button class="btn primary" data-act="postnow">${ic("send")}Опубликовать сейчас</button><button class="btn" data-act="postqueue">В очередь</button></div>` : `<p class="help">Аккаунты ещё не подключены. Подключите их в настройках.</p>`}
         <div class="row" style="margin-top:auto;padding-top:8px;border-top:1px solid var(--line)">
           ${c.status === "done" && !c.media_removed ? `<a class="btn" href="${m}${esc(c.file)}?download=1">${ic("down")}Скачать</a>` : ""}
-          <button class="btn" data-act="copy" data-j="${j.id}" data-c="${esc(c.id)}">${ic("copy")}Копировать текст публикации</button></div>
+          <button class="btn" data-act="copy" data-j="${j.id}" data-c="${esc(c.id)}">${ic("copy")}Копировать текст публикации</button>
+          ${c.status !== "queued" && c.status !== "rendering" ? `<button class="btn danger" data-act="delclip" data-j="${esc(j.id)}" data-c="${esc(c.id)}">${ic("trash")}Удалить клип</button>` : ""}</div>
       </div></div>`;
   } else if (D.sig !== sig) $("#stage").innerHTML = stage;
   D.sig = sig;
@@ -3592,8 +3681,10 @@ function studioHandoff(job, clip, media) {
 }
 const TT_LABELS = { PUBLIC_TO_EVERYONE: "Все", FOLLOWER_OF_CREATOR: "Подписчики", MUTUAL_FOLLOW_FRIENDS: "Друзья", SELF_ONLY: "Только я" };
 document.addEventListener("change", async (e) => {
-  const box = $("#tt-post-options"), input = e.target;
-  if (!box || !input.matches("#clipdlg [data-pacc]")) return;
+  const input = e.target;
+  if (!input.matches("#clipdlg [data-pacc], #bulkpostdlg [data-pacc]")) return;
+  const box = input.closest("dialog")?.querySelector("[data-tt-options]");
+  if (!box) return;
   const account = S.accounts.find((a) => a.id === input.value && a.platform === "tiktok");
   if (!account) return;
   box.querySelectorAll("fieldset").forEach((f) => {
@@ -3613,7 +3704,7 @@ document.addEventListener("change", async (e) => {
       ${!p.privacy.includes("PUBLIC_TO_EVERYONE") ? '<p class="sub">TikTok не разрешает видимость «Все» для этого аккаунта. Это зависит от настроек профиля и статуса интеграции.</p>' : ""}
       ${p.max_duration ? `<p class="sub">Максимальная длина: ${esc(p.max_duration)} сек.</p>` : ""}
       <div class="row">${[["comment", "Комментарии"], ["duet", "Дуэты"], ["stitch", "Сшивание"]].map(([key, label]) => `<label class="ck"><input type="checkbox" data-tt-interaction="${key}" ${p[key] ? "disabled" : ""}>${label}</label>`).join("")}</div>
-      <label class="ck"><input type="checkbox" data-tt-consent> Разрешаю отправить этот клип в TikTok</label>`;
+      <label class="ck"><input type="checkbox" data-tt-consent> Разрешаю отправить ${box.closest("#bulkpostdlg") ? "выбранные клипы" : "этот клип"} в TikTok</label>`;
   } catch {
     field.textContent = "Настройки TikTok недоступны. Снимите галочку и выберите аккаунт снова.";
   }
@@ -3977,9 +4068,16 @@ document.addEventListener("click", async (e) => {
       toast("Пароль изменён. Сеансы на других устройствах завершены.", "ok");
       return drawSettings();
     }
+    if (a === "postall" || a === "postselected") return openBulkPost(a === "postselected");
+    if (a === "bulkclipcheck") {
+      $$("#bulkpostdlg [data-bulkclip]").forEach(input => input.checked = d.on === "yes");
+      return;
+    }
+    if (a === "bulksend") return await sendBulkPosts(b);
     if (a === "delclip") {
-      if (!await ask("Delete this clip?", "The clip is removed for good. The video and its other clips stay.", "Delete clip", true)) return;
-      await api(`/api/jobs/${d.j}/clips/${encodeURIComponent(d.c)}`, { method: "DELETE" });
+      if (!await ask("Удалить клип?", "Исходное видео и остальные клипы останутся. Удаление не отменяет уже сделанные публикации.", "Удалить клип", true)) return;
+      await api(`/api/jobs/${encodeURIComponent(d.j)}/clips/${encodeURIComponent(d.c)}`, { method: "DELETE" });
+      if (D.jid === d.j && D.cid === d.c && $("#clipdlg").open) $("#clipdlg").close();
       const j = jobOf(d.j);
       if (j) j.clips = j.clips.filter((c) => c.id !== d.c);
       render();

@@ -769,6 +769,13 @@ def _covers(words: list, start: float, end: float) -> bool:
     return len(inside) >= 25 * minutes and inside[-1]["s"] >= start + 0.85 * (end - start)
 
 
+def _next_video_clip_id(job):
+    existing = (int(c["id"][4:]) for c in job["clips"] if re.fullmatch(r"clip\d+", c["id"]))
+    seq = max(int(job.get("clip_serial") or 0), max(existing, default=0)) + 1
+    job["clip_serial"] = seq
+    return f"clip{seq:02d}"
+
+
 def _run_job(job):
     import math
     from concurrent.futures import ThreadPoolExecutor
@@ -1045,7 +1052,7 @@ def _run_job(job):
             detected = topic_route.detect(job["title"], sample)
             _set(job, topic_detected=detected)
         for c in found:
-            c.update(id=f"clip{len(job['clips']) + 1:02d}", start=round(c["start"] + shift, 2),
+            c.update(id=_next_video_clip_id(job), start=round(c["start"] + shift, 2),
                      end=round(c["end"] + shift, 2), style=o["style"], layout=o["layout"],
                      captions=o.get("captions", True), status="queued", version=0)
             if o.get("hook_text"):        # the person's own big text, on every clip, in place of the AI's
