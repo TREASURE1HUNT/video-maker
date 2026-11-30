@@ -1814,6 +1814,7 @@ function drawAdd(variant) {
       <button class="btn primary" id="goBtn">${ic("scissors")}Сделай клипы</button></div>
     </div>
     <div class="composer-opts" inert><div class="og">
+      <label class="ck ob wide"><input type="checkbox" id="o_no_ai"> Нарезать без ИИ <small>Черновые клипы без автопубликации</small></label>
       <fieldset class="ob wide insert-options"><legend class="ot">Вставки</legend>
         <label class="ck"><input type="checkbox" id="o_inserts" aria-controls="o_mid_fields"> Добавить вставку внутри клипа</label>
         <div class="insert-fields" id="o_mid_fields" hidden>
@@ -1965,7 +1966,8 @@ function jobOptions() {
     return v === "" ? null : Number(v);
   };
   const o = {
-    autopost_disabled: !$("#o_autopost").checked,
+    no_ai: $("#o_no_ai").checked,
+    autopost_disabled: !$("#o_autopost").checked || $("#o_no_ai").checked,
     max_clips: n("#o_max"),
     min_len: n("#o_min"),
     max_len: n("#o_maxlen"),
@@ -2490,7 +2492,7 @@ async function makeClips() {
     drawAtt();
     try {
       if (l.info && l.info.is_live && /^https?:\/\/(?:[^/]+\.)?(?:twitch\.tv|youtube\.com|youtu\.be)\//i.test(l.url)) {
-        await send("/api/live/start", {url:l.url, creator:who, layout:opts2.layout, autopost:!opts2.autopost_disabled});
+        await send("/api/live/start", {url:l.url, creator:who, layout:opts2.layout, no_ai:opts2.no_ai, autopost:!opts2.autopost_disabled});
       } else {
         await send("/api/jobs", { url: l.url, options: await itemOptions(l, opts2), creator: who });
       }
@@ -3927,7 +3929,7 @@ document.addEventListener("click", async (e) => {
       if (!j || !j.source.url) return;
       b.disabled = true;
       try {
-        await send("/api/live/start", {url:j.source.url, creator:j.creator, layout:j.options && j.options.layout});
+        await send("/api/live/start", {url:j.source.url, creator:j.creator, layout:j.options && j.options.layout, no_ai:!!(j.options && j.options.no_ai)});
         toast("Запись эфира началась.", "ok");
         await tick();
       } finally {
@@ -4025,7 +4027,7 @@ document.addEventListener("click", async (e) => {
       b.textContent = "Проверяем эфир…";
       try {
         const cid = targetCreator();
-        await send("/api/live/start", {url, creator:cid, layout:$("#o_layout").value, autopost:$("#o_autopost").checked});
+        await send("/api/live/start", {url, creator:cid, layout:$("#o_layout").value, no_ai:$("#o_no_ai").checked, autopost:$("#o_autopost").checked && !$("#o_no_ai").checked});
         await tick();
         go(cid ? "c:" + cid : "library", "clips");
         toast("Запись эфира началась. Кнопки последних 30 и 60 секунд станут доступны по мере заполнения буфера.", "ok");

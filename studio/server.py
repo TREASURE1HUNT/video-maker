@@ -1445,7 +1445,15 @@ def start_live_link(body: dict = Body(...)):
     if not _lookups.acquire(blocking=False):
         raise HTTPException(429, "Слишком много проверок ссылок. Попробуйте через несколько секунд.")
     try:
-        info = media.info(url)
+        for attempt in range(3):
+            try:
+                info = media.info(url)
+                break
+            except Exception as error:
+                detail = str(error).lower()
+                if attempt == 2 or not any(mark in detail for mark in ("10054", "connection reset", "timed out", "503")):
+                    raise
+                time.sleep(2 * (attempt + 1))
     except Exception as e:
         raise HTTPException(422, "Не удалось открыть эфир: " + safe.friendly(e, 180))
     finally:
@@ -1457,7 +1465,8 @@ def start_live_link(body: dict = Body(...)):
              "lang": "ru"}
     try:
         with _create_lock:
-            options = {"topic_auto": True, "topic_autopost": body.get("autopost") is True,
+            options = {"topic_auto": body.get("no_ai") is not True, "no_ai": body.get("no_ai") is True,
+                       "topic_autopost": body.get("autopost") is True,
                        "autopost_disabled": body.get("autopost") is not True}
             if body.get("layout"):
                 options["layout"] = body["layout"]

@@ -242,11 +242,14 @@ class Session:
                 info = resolve(url)
             except NotLive as e:
                 fails += 1
-                if self.samples == 0 or fails >= 3:
+                transient = any(mark in str(e).lower() for mark in ("10054", "connection reset", "timed out", "503", "remote end closed"))
+                if fails >= 3 or (self.samples == 0 and not transient):
                     if self.samples == 0:
-                        self.job["error"] = f"Could not start recording: {e}"
+                        self.job["error"] = "Не удалось начать запись: " + str(e)
                     break
-                self.stop_flag.wait(10)
+                self.job["stage"] = f"Переподключаемся к эфиру ({fails}/3)"
+                jobs.save(self.job)
+                self.stop_flag.wait(5 * fails)
                 continue
             if self.stop_flag.is_set():     # stop() came while the stream address was being looked up
                 break
@@ -436,7 +439,9 @@ class Session:
         if not hurry or n > SR * 24:
             # cut at the quietest moment between 4 and 6.5 s, so no word is split; the rest waits for the next pass
             _, cut = next(transcribe._chunks(audio, 4.0, 6.5))
-        words = transcribe.transcribe(audio[:cut], lang=self.job.get("lang") or "en")
+        lang = self.job.get("lang") or "en"
+        from . import fetch_model
+        words = [] if self._without_ai() and (transcribe.REMOTE or not fetch_model.ready(lang)) else transcribe.transcribe(audio[:cut], lang=lang)
         off = base / SR
         for w in words:
             w["s"], w["e"] = round(w["s"] + off, 2), round(w["e"] + off, 2)
@@ -488,6 +493,32 @@ class Session:
             self.last_spike = n
             self.spikes += 1
 
+    def _without_ai(self):
+        return self.job["options"].get("no_ai", False) or not config.ai_ready()
+
+    def _local_clip(self, ws, now):
+        st = self.settings
+        ws = max(ws, now - 100)
+        if self.segments:
+            ws = max(ws, self.segments[0][1])
+            now = min(now, self.segments[-1][2])
+        if now - ws < st["min_len"]:
+            return
+        recent = [c for c in self.job["clips"] if c.get("review_required") and time.time() - c.get("made_at", 0) < 3600]
+        if len(recent) >= st["live_per_hour"]:
+            return
+        previous = max((c["end"] for c in self.job["clips"]), default=0)
+        ws = max(ws, previous + (st["min_gap_min"] * 60 if previous else 0))
+        if now - ws < st["min_len"]:
+            return
+        words = [dict(w, s=w["s"]-ws, e=w["e"]-ws) for w in self.words if ws <= w["s"] <= now]
+        clips = brain.review_clips(self.db[int(ws):int(now)+1], words, 1, st["min_len"], st["max_len"], now-ws)
+        if clips:
+            clip = clips[0]
+            clip.update(start=clip["start"]+ws, end=clip["end"]+ws, title=self.job["title"])
+            self._add_clip(clip)
+            self._verdict({"t":round(now)}, "Черновой клип без облачного ИИ")
+
     def _ai_check(self, window=None, why=None):
         """Judge 1 reads only the words. If it finds a moment, judge 2 reads only the loudness and chat activity
         for the same stretch, without seeing the words. A clip is made when both say yes (or as set in Setup)."""
@@ -500,6 +531,8 @@ class Session:
             ws = max(0.0, now - max(every, 3) * 60 - 90)  # each check overlaps the last by 90 s, so nothing falls between
         previous_check = self.last_check
         self.last_check = self.t_done
+        if self._without_ai():
+            return self._local_clip(ws, now)
         win = [w for w in self.words if ws <= w["s"] <= now]
         recent = [c for c in self.job["clips"] if c.get("score", 0) > 0 and time.time() - c.get("made_at", 0) < 3600]
         last_clip = max((c.get("made_at", 0) for c in self.job["clips"]), default=self.started_at)
@@ -604,11 +637,14 @@ class Session:
             text = " ".join(w["w"] for w in self.words if req["start"] <= w["s"] <= req["end"])
             usage.set_context(self.job["creator"], self.job["title"] or "Live stream")
             try:
+                if self._without_ai():
+                    raise ValueError("Локальный клип")
                 c = brain.describe(text, self.job["title"], self.job["uploader"], game=self._game(),
                                    timeout=config.LIVE_AI_TIMEOUT)
             except Exception as e:  # noqa: BLE001
                 # Someone asked for this clip by hand. A slow or broken AI costs it its hook, not the clip.
-                self.job["ai"]["last_error"] = str(e)[-200:]
+                if not self._without_ai():
+                    self.job["ai"]["last_error"] = str(e)[-200:]
                 c = {"score": 0, "category": "other", "hook": "", "title": self.job["title"],
                      "description": "", "hashtags": [], "highlight_words": []}
             self.manual.remove(req)
@@ -901,7 +937,7 @@ def start_session(creator: dict, url=None, options=None) -> dict:
     if tools.missing():
         raise ValueError(tools.HELP)
     lang = creator.get("lang") if fetch_model.known(creator.get("lang")) else fetch_model.DEFAULT
-    if lang != fetch_model.DEFAULT and not transcribe.REMOTE and not fetch_model.ready(lang):
+    if not (options or {}).get("no_ai") and config.ai_ready() and lang != fetch_model.DEFAULT and not transcribe.REMOTE and not fetch_model.ready(lang):
         raise ValueError(f"This creator speaks {fetch_model.label(lang)}, and its speech model isn't on this computer "
                          "yet. Add it in Settings → Speech models (an admin can do this), then start recording again.")
     job = jobs.create({"type": "live", "url": url, "name": f"{creator['name']} live"}, options or {}, enqueue=False,

@@ -130,7 +130,7 @@ def clean_options(options) -> dict:
         if k == "topic":
             out[k] = accounts.topic_name(v)
             continue
-        if k in ("topic_auto", "topic_autopost", "autopost_disabled"):
+        if k in ("topic_auto", "topic_autopost", "autopost_disabled", "no_ai"):
             if type(v) is not bool:
                 raise ValueError("Неверная настройка публикации по теме.")
             out[k] = v
@@ -537,7 +537,7 @@ def render_one(job, clip, words):
             try:
                 start = max(0.0, local["start"])
                 end = min(local["end"], start + 24)
-                box = facecam.detect(src, ask=lambda jpeg: brain.look_for_facecam(jpeg, timeout=12),
+                box = facecam.detect(src, ask=None if job["options"].get("no_ai") else lambda jpeg: brain.look_for_facecam(jpeg, timeout=12),
                                      start=start, end=end) if end > start else None
                 if box and box.get("conf") == "high":
                     local["facecam"] = clip["facecam"] = [box[k] for k in ("x", "y", "w", "h")]
@@ -783,13 +783,14 @@ def _run_job(job):
         _set(job, status="running", stage="Getting the audio", progress=0.03, error=None, clips=[], ai={}, done_blocks=0)
     local_info = media.probe(Path(src["path"])) if src["type"] == "file" else None
     silent = local_info is not None and not local_info["has_audio"]
+    no_ai = o.get("no_ai", False) or not config.ai_ready()
     speech = o.get("lang") if fetch_model.known(o.get("lang")) else fetch_model.DEFAULT   # the language spoken
-    if not silent and speech == fetch_model.DEFAULT and not transcribe.model_ready() and not transcribe.REMOTE:
+    if not silent and not no_ai and speech == fetch_model.DEFAULT and not transcribe.model_ready() and not transcribe.REMOTE:
         _set(job, stage="Getting the speech model (one time, about 480 MB)")
         fetch_model.ensure()
         _set(job, stage="Getting the audio")
     could_borrow = src["type"] == "url" and config.YT_TRANSCRIPT and media.is_youtube(src["url"])
-    if not silent and speech != fetch_model.DEFAULT and not transcribe.REMOTE and not could_borrow and fetch_model.status(speech) == "missing":
+    if not silent and not no_ai and speech != fetch_model.DEFAULT and not transcribe.REMOTE and not could_borrow and fetch_model.status(speech) == "missing":
         fetch_model.ensure(speech, start=False)      # says what to do, before any time is spent on the download
     fetch = ThreadPoolExecutor(1)
     video = None
@@ -873,7 +874,7 @@ def _run_job(job):
         began[clip["id"]] = time.time()
         if src["type"] == "url" and (pieces or not whole_video()):
             _fetch_piece(job, clip, audio)
-        if clip["status"] != "error" and clip.get("captions", True) and yt_model:
+        if clip["status"] != "error" and clip.get("captions", True) and yt_model and not (no_ai and transcribe.REMOTE):
             # The clip was found with YouTube's transcript. What is shown on screen comes from our own model,
             # run on just this clip: full punctuation, nothing blanked out, timings to the word.
             a0, b0 = max(lo, int((clip["start"] - 1.5) * 16000)), min(hi, int((clip["end"] + 1.5) * 16000))
@@ -910,7 +911,7 @@ def _run_job(job):
     # for the language YouTube says was spoken (English always; others once they are downloaded).
     yt_code = (yt[1].lower().split("-")[0] if yt else "")
     yt_model = yt_code if fetch_model.known(yt_code) and (yt_code == fetch_model.DEFAULT or fetch_model.ready(yt_code)) else ""
-    if not silent and not yt and speech != fetch_model.DEFAULT and not transcribe.REMOTE and not fetch_model.ready(speech):
+    if not silent and not no_ai and not yt and speech != fetch_model.DEFAULT and not transcribe.REMOTE and not fetch_model.ready(speech):
         if fetch_model.state[speech]["doing"]:
             _set(job, stage=f"Waiting for the {fetch_model.label(speech)} speech model to finish downloading")
         fetch_model.ensure(speech, start=False)      # waits for a download already running, else says what to do
@@ -953,7 +954,7 @@ def _run_job(job):
             continue                      # transcribed and checked by the AI before the restart
         shift = a / 16000
         where = f" (minute {round((a - lo) / 16000 / 60)} of {round(span / 60)})" if len(blocks) > 1 else ""
-        if silent:
+        if silent or (no_ai and not yt and (transcribe.REMOTE or not fetch_model.ready(speech))):
             bw = []
         elif yt:
             _set(job, stage="Reading the transcript" + where)
@@ -976,10 +977,13 @@ def _run_job(job):
         quota = max(1, math.ceil(left / (len(blocks) - bi)))
         s0 = int((a - lo) / 16000)
         try:
-            found, ai = brain.find_clips(bw, db[s0: s0 + int((b - a) / 16000) + 1], (b - a) / 16000, job["title"],
-                                         job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append, game=game,
-                                         on_wait=lambda seconds: _set(job, stage=f"Ждём ответа сервиса ИИ. Повтор через {max(1, seconds)} сек."),
-                                         active=lambda: _jobs.get(job["id"]) is job)
+            if no_ai:
+                found, ai = [], {"model": None, "note": "Выбор без облачного ИИ."}
+            else:
+                found, ai = brain.find_clips(bw, db[s0: s0 + int((b - a) / 16000) + 1], (b - a) / 16000, job["title"],
+                                             job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append, game=game,
+                                             on_wait=lambda seconds: _set(job, stage=f"Ждём ответа сервиса ИИ. Повтор через {max(1, seconds)} сек."),
+                                             active=lambda: _jobs.get(job["id"]) is job)
         except Exception:
             # Keep already submitted renders intact before recording the failure of a later block.
             _wait_for_clips(job, futures, began, renders._max_workers)
@@ -1011,7 +1015,7 @@ def _run_job(job):
         if not ai.get("model"):
             for c in found:
                 c.update(score=0, review_required=True)
-        if any(not c.get("review_required") for c in found) and o.get("topic_auto") and not o.get("topic") and "topic_detected" not in job:
+        if not no_ai and any(not c.get("review_required") for c in found) and o.get("topic_auto") and not o.get("topic") and "topic_detected" not in job:
             sample = " ".join(str(w.get("w") or "") for w in bw[:450])
             detected = topic_route.detect(job["title"], sample)
             _set(job, topic_detected=detected)
@@ -1047,7 +1051,7 @@ def _run_job(job):
     if (video is None or video.done()) and all(f.done() for f, _ in futures):
         _clean_downloaded_sources(job)
     if any(c.get("review_required") for c in clips):
-        job["ai"]["note"] = "Черновые клипы созданы там, где ИИ не выбрал отрывки. Они не публикуются автоматически."
+        job["ai"]["note"] = "Отрывки выбраны без облачного ИИ; проверьте перед публикацией." if no_ai else "Черновые клипы созданы там, где ИИ не выбрал отрывки. Они не публикуются автоматически."
     ready_clips = [c for c in clips if c.get("status") == "done"]
     if clips and not ready_clips:
         _set(job, status="error", stage="Не удалось собрать клипы",
